@@ -23,7 +23,7 @@
 - 게시물 JSON: schema_version, brand_code, source_type, source_key, external_id, source_url,
   observed_at, raw_content, title, body, published_at_raw, frame_period_raw,
   image_list_complete, images. 미제공 정보는 null, 게시일 미상도 수집.
-- raw_content에는 목록 항목과 상세 본문 HTML을 보존. 요청 쿠키·인증 헤더는 저장하지 않으며 HTML의 스크립트·입력 필드는 제외.
+- raw_content에는 목록 페이지(listing)와 상세 페이지(detail)의 응답 HTML 전체를 가공 없이 보존(schema_version 2). 선택자가 깨져도 저장본으로 다시 파싱하기 위함. 같은 목록 페이지에서 나온 게시물은 같은 listing을 가짐. 요청 쿠키·응답 헤더는 저장하지 않음.
 - 기간 문자열은 원문 그대로 보존. 하루필름 이미지 OCR, 연도 보완, 프레임 기간 판정은 enrich 책임.
 - 이미지 순서는 원문 순서 유지. URL을 발견했으나 다운로드 실패 시 해당 순서·URL을 남기고 파일 정보는 null.
 - 상세 본문을 찾지 못하면 image_list_complete=null. 본문을 확인했더라도 읽을 수 없는 이미지 주소가 있으면 false. 이미지 0장도 메타데이터 보존.
@@ -52,6 +52,6 @@
 
 - `src/neki_workflow/flows/events/collect/photosignature.py:48` `def photosignature_events(`
 - `src/neki_workflow/flows/events/collect/harufilm.py:48` `def harufilm_events(`
-- `src/neki_workflow/flows/events/common/web.py:151` `def collect_posts(`
+- `src/neki_workflow/flows/events/common/web.py:144` `def collect_posts(`
 - `src/neki_workflow/flows/events/common/storage.py:25` `def put_object(`
 - `src/neki_workflow/flows/events/common/post.py:17` `class CollectedPost:`
