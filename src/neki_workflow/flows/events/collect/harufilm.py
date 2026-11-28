@@ -7,7 +7,7 @@ from bs4 import BeautifulSoup
 from prefect import flow
 
 from neki_workflow.flows.events.common.post import CollectedPost
-from neki_workflow.flows.events.common.web import checked_url, clean_html, collect_posts
+from neki_workflow.flows.events.common.web import checked_url, collect_posts
 from neki_workflow.flows.stores.common.platform import Platform
 
 LIST_URL = "https://harufilm.com/301/"
@@ -37,7 +37,7 @@ def parse_posts(html: str, observed_at: str) -> list[CollectedPost]:
         posts[external_id] = CollectedPost(
             brand_code=Platform.HARU_FILM, source_key=SOURCE_KEY, external_id=external_id,
             source_url=f"{LIST_URL}?bmode=view&idx={external_id}", observed_at=observed_at,
-            raw_content={"listing": clean_html(row), "detail": None},
+            raw_content={"listing": html, "detail": None},
             title=title.get_text(strip=True) or None if title else None,
             published_at_raw=published.get_text(strip=True) or None if published else None,
         )
