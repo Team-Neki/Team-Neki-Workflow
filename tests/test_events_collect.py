@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 from io import BytesIO
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 import httpx
 import pytest
@@ -12,16 +12,16 @@ from PIL import Image
 from neki_workflow.flows.events.collect.harufilm import parse_posts as parse_harufilm
 from neki_workflow.flows.events.collect.photosignature import parse_posts as parse_signature
 from neki_workflow.flows.events.common import storage, web
-from neki_workflow.flows.events.common.post import CollectedImage, CollectedPost
+from neki_workflow.flows.events.common.post import CollectedImage
 
 OBSERVED = "2026-10-19T03:00:00+00:00"
 SIGNATURE = '''<div id="bo_gall"><ul class="listBox"><li>
 <a href="/bbs/board.php?bo_table=frame&amp;wr_id=580"><div class="txtBox">
 <h3>10월 프레임</h3><div class="bo_info"><span>10.01~12.31</span></div>
 <!--<div class="bo_info"><span>2026-10-01</span></div>--></div></a></li></ul></div>'''
-HARUFILM = '''<div class="card" onclick="location.href='/301/?bmode=view&amp;idx=123'">
-<div class="title"><em>공지</em>하루필름 소식</div><small class="date">2026-10-06</small>
-<input value="not-for-storage"><script>ignore()</script></div>'''
+HARUFILM = '''<main><ul><li><a href="/notices/18"><div><p class="truncate font-semibold">하루필름 소식</p>
+<p class="text-sm">Hello harufilm</p></div><time datetime="2026-11-05">2026-11-05</time></a></li></ul>
+<input value="not-for-storage"><script>ignore()</script></main>'''
 
 
 def png() -> bytes:
@@ -39,8 +39,10 @@ def test_parsers_keep_raw_dates_and_missing_values():
     assert post.raw_content == {"listing": SIGNATURE, "detail": None}
     post = parse_harufilm(HARUFILM + HARUFILM, OBSERVED)[0]
     assert len(parse_harufilm(HARUFILM + HARUFILM, OBSERVED)) == 1
-    assert post.title == "하루필름 소식"
+    assert (post.external_id, post.title, post.published_at_raw) == ("18", "하루필름 소식", "2026-11-05")
+    assert post.source_url == "https://harufilm.com/notices/18"
     assert post.frame_period_raw is None
+    assert parse_harufilm('<main><ul><li><a href="/notices">목록</a></li></ul></main>', OBSERVED) == []
     # 목록 응답은 script·input까지 가공 없이 남긴다.
     assert post.raw_content["listing"] == HARUFILM + HARUFILM
     missing = SIGNATURE.replace("2026-10-01", "unknown")
@@ -49,21 +51,22 @@ def test_parsers_keep_raw_dates_and_missing_values():
 
 def test_detail_keeps_original_order_and_marks_unknown_images():
     post = parse_harufilm(HARUFILM, OBSERVED)[0]
-    html = '''<html><script>ignore()</script><div class="board_txt_area"><img src="/a.png">
-    <img><img data-original="https://cdn.imweb.me/b.png" src="placeholder"></div></html>'''
-    web.read_detail(post, html, selector=".board_txt_area")
+    html = '''<html><script>ignore()</script><div class="notice-content"><img src="/media/a.png">
+    <img><img data-original="https://harufilm.com/media/b.png" src="placeholder"></div></html>'''
+    web.read_detail(post, html, selector=".notice-content")
     assert [i.image_order for i in post.images] == [0, 2]
     assert post.image_list_complete is False
-    assert post.images[1].source_url == "https://cdn.imweb.me/b.png"
+    assert post.images[0].source_url == "https://harufilm.com/media/a.png"
+    assert post.images[1].source_url == "https://harufilm.com/media/b.png"
     assert post.raw_content["detail"] == html
 
 
 def test_empty_detail_is_not_a_missing_container():
     post = parse_harufilm(HARUFILM, OBSERVED)[0]
-    web.read_detail(post, '<div class="board_txt_area">텍스트만</div>', selector=".board_txt_area")
+    web.read_detail(post, '<div class="notice-content">텍스트만</div>', selector=".notice-content")
     assert post.images == [] and post.image_list_complete is True
     with pytest.raises(ValueError, match="상세 본문"):
-        web.read_detail(post, "<html></html>", selector=".board_txt_area")
+        web.read_detail(post, "<html></html>", selector=".notice-content")
 
 
 @pytest.mark.parametrize("url", ["http://harufilm.com/a", "https://127.0.0.1/a",
@@ -81,7 +84,7 @@ def test_redirect_is_checked_before_request(monkeypatch):
     client = httpx.Client
     monkeypatch.setattr(web.httpx, "Client", lambda **kw: client(transport=httpx.MockTransport(handler), **kw))
     with pytest.raises(ValueError):
-        web.request("https://harufilm.com/301", hosts=("harufilm.com",), delay_seconds=0)
+        web.request("https://harufilm.com/notices", hosts=("harufilm.com",), delay_seconds=0)
     assert len(calls) == 1
 
 
@@ -91,7 +94,7 @@ def test_blocked_source_does_not_retry(monkeypatch, status):
     monkeypatch.setattr(web.httpx, "Client", lambda **kw: client(
         transport=httpx.MockTransport(lambda r: httpx.Response(status)), **kw))
     with pytest.raises(web.SourceUnavailable):
-        web.request("https://harufilm.com/301", hosts=("harufilm.com",), delay_seconds=0)
+        web.request("https://harufilm.com/notices", hosts=("harufilm.com",), delay_seconds=0)
     state = Mock()
     state.result.side_effect = web.SourceUnavailable("blocked")
     assert web.retry_request(None, None, state) is False
@@ -109,11 +112,11 @@ def test_image_validation_and_content_addressed_storage(monkeypatch):
     monkeypatch.setattr(storage.boto3, "Session", lambda: Mock(client=lambda _: Mock(put_object=put_object)))
     data = png()
     monkeypatch.setattr(web, "request", lambda *a, **k: data)
-    args = dict(prefix="events/raw/harufilm-news/123", hosts=("cdn.imweb.me",), persist=True, delay_seconds=0)
+    args = dict(prefix="events/raw/harufilm-notices/18", hosts=("cdn.imweb.me",), persist=True, delay_seconds=0)
     a = web.collect_image.fn(CollectedImage(0, "https://cdn.imweb.me/a.jpg"), **args)
     b = web.collect_image.fn(CollectedImage(2, "https://cdn.imweb.me/b.png"), **args)
     assert a.s3_key == b.s3_key and len(objects) == 1
-    assert a.s3_key == f"events/raw/harufilm-news/123/images/{a.sha256}.png"
+    assert a.s3_key == f"events/raw/harufilm-notices/18/images/{a.sha256}.png"
     assert a.content_type == "image/png" and a.byte_size == len(data)
     post = parse_harufilm(HARUFILM, OBSERVED)[0]
     post.images = [a, b]
@@ -134,16 +137,27 @@ def test_s3_errors_are_not_treated_as_duplicates(monkeypatch):
         storage.put_object(b"data", key="key", content_type="image/png")
 
 
+DETAIL = '<div class="notice-content"><img src="https://harufilm.com/media/a.jpg"><img src="https://harufilm.com/media/b.png"></div>'
+RECENT = "2099-01-01T00:00:00Z"
+
+
+def listing(*ids):
+    """최신순 목록. 첫 ID가 가장 최근 게시물이다."""
+    return "".join(HARUFILM.replace("/notices/18", f"/notices/{i}") for i in ids)
+
+
 def run_collect(monkeypatch, image_error=None):
     snapshots = []
     monkeypatch.setenv("S3_BUCKET", "test")
     monkeypatch.setattr(web, "read_completed", lambda post: None)
     monkeypatch.setattr(web, "complete_post", Mock(return_value=None))
     monkeypatch.setattr(web, "read_index", lambda _: ({}, None))
+    monkeypatch.setattr(web, "read_listing", Mock(side_effect=AssertionError("unexpected retry")))
     monkeypatch.setattr(web, "merge_index", Mock())
     monkeypatch.setattr(web, "get_run_logger", lambda: Mock())
-    detail = '<div class="board_txt_area"><img src="https://cdn.imweb.me/a.jpg"><img src="https://cdn.imweb.me/b.png"></div>'
-    monkeypatch.setattr(web, "fetch_page", lambda url, **kw: detail if "bmode=view" in url else HARUFILM)
+    monkeypatch.setattr(web, "fetch_page", lambda url, **kw: DETAIL if "/notices/" in url else HARUFILM)
+    listings = []
+    monkeypatch.setattr(web, "put_listing", lambda post: listings.append(deepcopy(post)))
     def save(post):
         snapshots.append(deepcopy(post))
         return "s3://test/raw.json"
@@ -153,38 +167,180 @@ def run_collect(monkeypatch, image_error=None):
             raise image_error or ValueError("bad file")
         return CollectedImage(1, image.source_url, "events/images/hash.png", "hash", "image/png", 50)
     monkeypatch.setattr(web, "collect_image", collect_image)
-    kwargs = dict(source_key="harufilm-news", list_url="https://harufilm.com/301/", source_hosts=("harufilm.com",),
-                  image_hosts=("cdn.imweb.me",), parser=parse_harufilm, detail_selector=".board_txt_area",
-                  pages=1, max_posts=None, persist=True, delay_seconds=0)
-    return snapshots, kwargs
+    kwargs = dict(source_key="harufilm-notices", list_url="https://harufilm.com/notices", source_hosts=("harufilm.com",),
+                  image_hosts=("harufilm.com",), parser=parse_harufilm, detail_selector=".notice-content",
+                  max_posts=None, persist=True, delay_seconds=0)
+    return snapshots, listings, kwargs
 
 
-def test_partial_failure_keeps_raw_and_image_position(monkeypatch):
-    snapshots, kwargs = run_collect(monkeypatch, httpx.ConnectError("timeout"))
+def test_partial_failure_keeps_raw_and_records_incomplete(monkeypatch):
+    snapshots, listings, kwargs = run_collect(monkeypatch, httpx.ConnectError("timeout"))
     merge = Mock()
     monkeypatch.setattr(web, "merge_index", merge)
     summary = web.collect_posts(**kwargs)
     assert (summary["incomplete"], summary["failed"]) == (1, 0)
-    assert "timeout" in summary["reasons"]["123"]
-    merge.assert_not_called()
+    assert "timeout" in summary["reasons"]["18"]
+    merge.assert_called_once_with("harufilm-notices", {"18": ("incomplete", ANY)})
+    assert listings[0].raw_content["detail"] is None
+    assert snapshots[0].raw_content["detail"] is not None
+    assert snapshots[0].images[1].s3_key is None
     post = snapshots[-1]
-    assert snapshots[0].raw_content["detail"] is None
-    assert snapshots[1].raw_content["detail"] is not None
-    assert snapshots[1].images[1].s3_key is None
     assert [i.image_order for i in post.images] == [0, 1]
     assert post.images[0].s3_key is None
-    assert snapshots[-1].images[1].s3_key == "events/images/hash.png"
+    assert post.images[1].s3_key == "events/images/hash.png"
 
 
-def test_permanent_image_failure_is_recorded_and_skipped_later(monkeypatch):
-    _, kwargs = run_collect(monkeypatch, ValueError("bad file"))
+def test_permanent_image_failure_is_recorded(monkeypatch):
+    _, _, kwargs = run_collect(monkeypatch, ValueError("bad file"))
     merge = Mock()
     monkeypatch.setattr(web, "merge_index", merge)
     summary = web.collect_posts(**kwargs)
     assert (summary["incomplete"], summary["failed"]) == (0, 1)
-    assert summary["reasons"]["123"].startswith("영구 실패")
-    [(source_key, additions)] = [call.args for call in merge.call_args_list]
-    assert source_key == "harufilm-news" and additions["123"][0] == "failed"
+    assert summary["reasons"]["18"].startswith("영구 실패")
+    merge.assert_called_once_with("harufilm-notices", {"18": ("failed", ANY)})
+
+
+def test_image_block_aborts_and_preserves_snapshot(monkeypatch):
+    snapshots, _, kwargs = run_collect(monkeypatch, web.SourceUnavailable("blocked"))
+    with pytest.raises(web.SourceUnavailable):
+        web.collect_posts(**kwargs)
+    assert snapshots[-1].raw_content["detail"] is not None
+    assert len(snapshots[-1].images) == 2
+
+
+def test_all_details_failed_is_visible(monkeypatch):
+    _, listings, kwargs = run_collect(monkeypatch)
+    monkeypatch.setattr(web, "fetch_page", lambda url, **kw: "<html>changed</html>" if "/notices/" in url else HARUFILM)
+    with pytest.raises(RuntimeError, match="전부 실패"):
+        web.collect_posts(**kwargs)
+    assert listings[0].raw_content["listing"]
+    assert listings[0].image_list_complete is None
+
+
+def test_repeated_list_page_stops_without_duplicate_posts(monkeypatch):
+    _, _, kwargs = run_collect(monkeypatch)
+    calls = []
+    def fetch(url, **kw):
+        calls.append(url)
+        return '<div class="notice-content">본문</div>' if "/notices/" in url else HARUFILM
+    monkeypatch.setattr(web, "fetch_page", fetch)
+    assert web.collect_posts(**kwargs)["discovered"] == 1
+    assert len([url for url in calls if "page=" in url]) == 2
+
+
+def test_listing_stops_at_first_known_id(monkeypatch):
+    _, _, kwargs = run_collect(monkeypatch)
+    monkeypatch.setattr(web, "read_index", lambda _: ({"18": ("complete", OBSERVED)}, "etag"))
+    reads, calls = [], []
+    def read(post):
+        reads.append(post.external_id)
+        return None
+    def fetch(url, **kw):
+        calls.append(url)
+        return '<div class="notice-content">본문</div>' if "/notices/" in url else listing(20, 19, 18, 17)
+    monkeypatch.setattr(web, "read_completed", read)
+    monkeypatch.setattr(web, "fetch_page", fetch)
+    monkeypatch.setattr(web, "complete_post", lambda post: OBSERVED)
+    merge = Mock()
+    monkeypatch.setattr(web, "merge_index", merge)
+    assert web.collect_posts(**kwargs) == dict(
+        discovered=2, retried=0, collected=2, recovered=0, incomplete=0, failed=0, reasons={})
+    # 아는 ID(18) 뒤의 17은 이미 처리한 게시물이고, 다음 목록 페이지도 요청하지 않는다.
+    assert reads == ["20", "19"]
+    assert [url for url in calls if "page=" in url] == ["https://harufilm.com/notices?page=1"]
+    merge.assert_called_once_with("harufilm-notices", {"20": ("complete", OBSERVED), "19": ("complete", OBSERVED)})
+
+
+def test_any_indexed_status_stops_listing(monkeypatch):
+    _, _, kwargs = run_collect(monkeypatch)
+    monkeypatch.setattr(web, "read_index", lambda _: ({"18": ("failed", OBSERVED)}, "etag"))
+    fetch = Mock(return_value=HARUFILM)
+    monkeypatch.setattr(web, "fetch_page", fetch)
+    monkeypatch.setattr(web, "read_completed", Mock(side_effect=AssertionError("indexed post read")))
+    monkeypatch.setattr(web, "collect_image", Mock(side_effect=AssertionError("indexed image requested")))
+    assert web.collect_posts(**kwargs)["discovered"] == 0
+    assert fetch.call_count == 1
+
+
+def test_incomplete_post_is_retried_from_listing_without_list_scan(monkeypatch):
+    _, _, kwargs = run_collect(monkeypatch)
+    saved = parse_harufilm(HARUFILM, OBSERVED)[0]
+    monkeypatch.setattr(web, "read_index", lambda _: ({"18": ("incomplete", RECENT)}, "etag"))
+    monkeypatch.setattr(web, "read_listing", Mock(return_value=saved))
+    calls = []
+    def fetch(url, **kw):
+        calls.append(url)
+        return '<div class="notice-content">본문</div>' if "/notices/" in url else listing(18, 17)
+    monkeypatch.setattr(web, "fetch_page", fetch)
+    monkeypatch.setattr(web, "complete_post", lambda post: OBSERVED)
+    merge = Mock()
+    monkeypatch.setattr(web, "merge_index", merge)
+    assert web.collect_posts(**kwargs) == dict(
+        discovered=0, retried=1, collected=1, recovered=0, incomplete=0, failed=0, reasons={})
+    web.read_listing.assert_called_once_with("harufilm-notices", "18")
+    assert calls == ["https://harufilm.com/notices?page=1", "https://harufilm.com/notices/18"]
+    merge.assert_called_once_with("harufilm-notices", {"18": ("complete", OBSERVED)})
+
+
+def test_retry_that_stays_incomplete_keeps_first_time(monkeypatch):
+    _, _, kwargs = run_collect(monkeypatch, httpx.ConnectError("timeout"))
+    monkeypatch.setattr(web, "read_index", lambda _: ({"18": ("incomplete", RECENT)}, "etag"))
+    monkeypatch.setattr(web, "read_listing", lambda *a: parse_harufilm(HARUFILM, OBSERVED)[0])
+    merge = Mock()
+    monkeypatch.setattr(web, "merge_index", merge)
+    assert web.collect_posts(**kwargs)["incomplete"] == 1
+    merge.assert_called_once_with("harufilm-notices", {"18": ("incomplete", RECENT)})
+
+
+def test_expired_incomplete_becomes_failed_without_requests(monkeypatch):
+    _, _, kwargs = run_collect(monkeypatch)
+    monkeypatch.setattr(web, "read_index", lambda _: ({"18": ("incomplete", "2026-01-01T00:00:00Z")}, "etag"))
+    fetch = Mock(return_value=HARUFILM)
+    monkeypatch.setattr(web, "fetch_page", fetch)
+    merge = Mock()
+    monkeypatch.setattr(web, "merge_index", merge)
+    summary = web.collect_posts(**kwargs)
+    assert (summary["retried"], summary["failed"]) == (0, 1)
+    assert "7일" in summary["reasons"]["18"]
+    assert fetch.call_count == 1
+    merge.assert_called_once_with("harufilm-notices", {"18": ("failed", ANY)})
+
+
+def test_missing_listing_snapshot_fails_the_post(monkeypatch):
+    _, _, kwargs = run_collect(monkeypatch)
+    monkeypatch.setattr(web, "read_index", lambda _: ({"18": ("incomplete", RECENT)}, "etag"))
+    monkeypatch.setattr(web, "read_listing", Mock(side_effect=ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")))
+    merge = Mock()
+    monkeypatch.setattr(web, "merge_index", merge)
+    summary = web.collect_posts(**kwargs)
+    assert summary["failed"] == 1 and "listing.json" in summary["reasons"]["18"]
+    merge.assert_called_once_with("harufilm-notices", {"18": ("failed", ANY)})
+    monkeypatch.setattr(web, "read_listing", Mock(side_effect=ClientError({"Error": {"Code": "AccessDenied"}}, "GetObject")))
+    with pytest.raises(ClientError):
+        web.collect_posts(**kwargs)
+
+
+def test_missing_index_recovers_without_detail_requests(monkeypatch):
+    _, _, kwargs = run_collect(monkeypatch)
+    monkeypatch.setattr(web, "read_completed", lambda _: OBSERVED)
+    fetch = Mock(side_effect=lambda url, **kw: HARUFILM)
+    merge = Mock()
+    monkeypatch.setattr(web, "fetch_page", fetch)
+    monkeypatch.setattr(web, "merge_index", merge)
+    result = web.collect_posts(**kwargs)
+    assert result == dict(discovered=1, retried=0, collected=0, recovered=1, incomplete=0, failed=0, reasons={})
+    assert all("/notices/" not in call.args[0] for call in fetch.call_args_list)
+    merge.assert_called_once_with("harufilm-notices", {"18": ("complete", OBSERVED)})
+
+
+def test_index_error_stops_before_source_requests(monkeypatch):
+    _, _, kwargs = run_collect(monkeypatch)
+    monkeypatch.setattr(web, "read_index", Mock(side_effect=ValueError("broken CSV")))
+    fetch = Mock()
+    monkeypatch.setattr(web, "fetch_page", fetch)
+    with pytest.raises(ValueError, match="broken CSV"):
+        web.collect_posts(**kwargs)
+    fetch.assert_not_called()
 
 
 @pytest.mark.parametrize("error,expected", [
@@ -197,66 +353,22 @@ def test_permanent_failure_classification(error, expected):
     assert web.permanent(error) is expected
 
 
-def test_image_block_aborts_and_preserves_snapshot(monkeypatch):
-    snapshots, kwargs = run_collect(monkeypatch, web.SourceUnavailable("blocked"))
-    with pytest.raises(web.SourceUnavailable):
-        web.collect_posts(**kwargs)
-    assert snapshots[-1].raw_content["detail"] is not None
-    assert len(snapshots[-1].images) == 2
-
-
-def test_all_details_failed_is_visible(monkeypatch):
-    snapshots, kwargs = run_collect(monkeypatch)
-    monkeypatch.setattr(web, "fetch_page", lambda url, **kw: "<html>changed</html>" if "bmode=view" in url else HARUFILM)
-    with pytest.raises(RuntimeError, match="전부 실패"):
-        web.collect_posts(**kwargs)
-    assert snapshots[0].raw_content["listing"]
-    assert snapshots[0].image_list_complete is None
-
-
 def test_preview_never_writes_s3(monkeypatch):
     monkeypatch.setattr(web, "request", lambda *a, **kw: png())
     write = Mock(side_effect=AssertionError("preview must not write"))
     monkeypatch.setattr(web, "put_object", write)
     image = web.collect_image.fn(
         CollectedImage(0, "https://cdn.imweb.me/a.jpg"),
-        prefix="events/raw/harufilm-news/123", hosts=("cdn.imweb.me",), persist=False, delay_seconds=0,
+        prefix="events/raw/harufilm-notices/18", hosts=("cdn.imweb.me",), persist=False, delay_seconds=0,
     )
     assert image.sha256 is not None and image.s3_key is None
     write.assert_not_called()
-
-
-def test_repeated_list_page_stops_without_duplicate_posts(monkeypatch):
-    _, kwargs = run_collect(monkeypatch)
-    calls = []
-    def fetch(url, **kw):
-        calls.append(url)
-        return '<div class="board_txt_area">본문</div>' if "bmode=view" in url else HARUFILM
-    monkeypatch.setattr(web, "fetch_page", fetch)
-    kwargs["pages"] = 5
-    posts = web.collect_posts(**kwargs)
-    assert posts["discovered"] == 1
-    assert len([url for url in calls if "page=" in url]) == 2
 
 
 def test_image_size_limit_is_enforced(monkeypatch):
     monkeypatch.setattr(web, "MAX_PIXELS", 1)
     with pytest.raises(ValueError, match="크기"):
         web.validate_image(png())
-
-
-def test_completed_post_skips_detail_and_images(monkeypatch):
-    _, kwargs = run_collect(monkeypatch)
-    saved = parse_harufilm(HARUFILM, OBSERVED)[0]
-    monkeypatch.setattr(web, "read_index", lambda _: ({saved.external_id: ("complete", OBSERVED)}, "etag"))
-    monkeypatch.setattr(web, "read_completed", Mock(side_effect=AssertionError("indexed post read")))
-    fetch = Mock(return_value=HARUFILM)
-    image = Mock(side_effect=AssertionError("completed image requested"))
-    monkeypatch.setattr(web, "fetch_page", fetch)
-    monkeypatch.setattr(web, "collect_image", image)
-    assert web.collect_posts(**kwargs)["skipped"] == 1
-    assert fetch.call_count == 1
-    image.assert_not_called()
 
 
 def test_completion_requires_all_images(monkeypatch):
@@ -269,49 +381,8 @@ def test_completion_requires_all_images(monkeypatch):
     storage.complete_post.fn(post)
     write.assert_not_called()
     monkeypatch.setattr(storage.read_completed, "fn", lambda _: OBSERVED)
-    post.images[0].s3_key = "events/raw/harufilm-news/123/images/hash.png"
+    post.images[0].s3_key = "events/raw/harufilm-notices/18/images/hash.png"
     storage.complete_post.fn(post)
-    assert write.call_args.kwargs["key"] == "events/raw/harufilm-news/123/post.json"
+    assert write.call_args.kwargs["key"] == "events/raw/harufilm-notices/18/post.json"
 
 
-def test_missing_index_recovers_without_detail_requests(monkeypatch):
-    _, kwargs = run_collect(monkeypatch)
-    monkeypatch.setattr(web, "read_completed", lambda _: OBSERVED)
-    fetch = Mock(return_value=HARUFILM)
-    merge = Mock()
-    monkeypatch.setattr(web, "fetch_page", fetch)
-    monkeypatch.setattr(web, "merge_index", merge)
-    result = web.collect_posts(**kwargs)
-    assert result == dict(discovered=1, skipped=0, collected=0, recovered=1, incomplete=0, failed=0, reasons={})
-    assert fetch.call_count == 1
-    merge.assert_called_once_with("harufilm-news", {"123": ("complete", OBSERVED)})
-
-
-def test_new_post_is_added_without_reading_existing_post(monkeypatch):
-    _, kwargs = run_collect(monkeypatch)
-    monkeypatch.setattr(web, "read_index", lambda _: ({"123": ("complete", OBSERVED)}, "etag"))
-    reads = []
-    def read(post):
-        reads.append(post.external_id)
-        return None
-    monkeypatch.setattr(web, "read_completed", read)
-    listing = HARUFILM + HARUFILM.replace("idx=123", "idx=124")
-    monkeypatch.setattr(web, "fetch_page", lambda url, **kw:
-                        '<div class="board_txt_area">본문</div>' if 'bmode=view' in url else listing)
-    monkeypatch.setattr(web, "complete_post", lambda post: OBSERVED)
-    merge = Mock()
-    monkeypatch.setattr(web, "merge_index", merge)
-    assert web.collect_posts(**kwargs) == dict(
-        discovered=2, skipped=1, collected=1, recovered=0, incomplete=0, failed=0, reasons={})
-    assert reads == ["124"]
-    merge.assert_called_once_with("harufilm-news", {"124": ("complete", OBSERVED)})
-
-
-def test_index_error_stops_before_source_requests(monkeypatch):
-    _, kwargs = run_collect(monkeypatch)
-    monkeypatch.setattr(web, "read_index", Mock(side_effect=ValueError("broken CSV")))
-    fetch = Mock()
-    monkeypatch.setattr(web, "fetch_page", fetch)
-    with pytest.raises(ValueError, match="broken CSV"):
-        web.collect_posts(**kwargs)
-    fetch.assert_not_called()

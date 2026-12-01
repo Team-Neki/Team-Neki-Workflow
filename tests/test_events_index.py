@@ -114,3 +114,31 @@ def test_retry_classification(exception, retry):
     state = Mock()
     state.result.side_effect = exception
     assert storage.retry_storage(None, None, state) is retry
+
+
+def test_only_incomplete_rows_change_and_keep_first_time(client):
+    state = {"csv": (f"external_id,status,recorded_at\n1,incomplete,{STAMP}\n2,incomplete,{STAMP}\n"
+                     f"3,complete,{STAMP}\n4,failed,{STAMP}\n").encode()}
+    client.get_object.side_effect = lambda **kw: {"Body": BytesIO(state["csv"]), "ETag": '"v1"'}
+    def put(**kwargs):
+        state["csv"] = kwargs["Body"]
+    client.put_object.side_effect = put
+    later = "2026-10-20T00:00:00Z"
+    storage.merge_index.fn("test", {
+        "1": ("complete", later), "2": ("incomplete", later), "3": ("incomplete", later), "4": ("complete", later),
+    })
+    assert storage.read_index.fn("test")[0] == {
+        "1": ("complete", later), "2": ("incomplete", STAMP), "3": ("complete", STAMP), "4": ("failed", STAMP),
+    }
+    client.put_object.reset_mock()
+    storage.merge_index.fn("test", {"2": ("incomplete", later)})
+    client.put_object.assert_not_called()
+
+
+def test_listing_snapshot_identity(client):
+    from dataclasses import asdict
+    post = CollectedPost("HARUFILM", "test", "18", "https://harufilm.com/notices/18", STAMP, {"listing": "<li>", "detail": None})
+    client.get_object.return_value = {"Body": BytesIO(json.dumps(asdict(post)).encode())}
+    assert storage.read_listing.fn("test", "18") == post
+    with pytest.raises(ValueError):
+        storage.read_listing.fn("test", "19")
