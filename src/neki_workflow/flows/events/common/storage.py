@@ -45,8 +45,21 @@ def put_post(post: CollectedPost) -> str:
     return put_object(data, key=key, content_type="application/json; charset=utf-8")
 
 
+@task(retries=3, retry_delay_seconds=[2, 5, 10])
+def put_listing(post: CollectedPost) -> str:
+    """목록에서 처음 발견한 원문. 미완료 재수집이 목록을 다시 읽지 않고 이 파일에서 시작한다."""
+    data = json.dumps(asdict(post), ensure_ascii=False, sort_keys=True).encode("utf-8")
+    return put_object(data, key=f"{post_prefix(post)}/listing.json", content_type="application/json; charset=utf-8")
+
+
 def post_prefix(post: CollectedPost) -> str:
     return f"events/raw/{post.source_key}/{post.external_id}"
+
+
+def load_post(data: bytes) -> CollectedPost:
+    value = json.loads(data)
+    value["images"] = [CollectedImage(**image) for image in value["images"]]
+    return CollectedPost(**value)
 
 
 def retry_storage(task, task_run, state) -> bool:
@@ -77,14 +90,24 @@ def read_completed(post: CollectedPost) -> str | None:
         if error.response["Error"]["Code"] == "NoSuchKey":
             return None
         raise
-    data = json.loads(response["Body"].read())
-    data["images"] = [CollectedImage(**image) for image in data["images"]]
-    saved = CollectedPost(**data)
+    saved = load_post(response["Body"].read())
     if (saved.brand_code, saved.source_key, saved.external_id) != (
         post.brand_code, post.source_key, post.external_id
     ):
         raise ValueError("저장된 게시물 식별자와 요청이 다릅니다.")
     return utc_string(response["LastModified"])
+
+
+@task(retries=3, retry_delay_seconds=[2, 5, 10], retry_condition_fn=retry_storage)
+def read_listing(source_key: str, external_id: str) -> CollectedPost:
+    """미완료 재수집의 시작점. 없거나 식별자가 다르면 게시물 단위 실패로 다룬다."""
+    response = boto3.Session().client("s3").get_object(
+        Bucket=bucket(), Key=f"events/raw/{source_key}/{external_id}/listing.json"
+    )
+    saved = load_post(response["Body"].read())
+    if (saved.source_key, saved.external_id) != (source_key, external_id):
+        raise ValueError("저장된 목록 원문의 식별자가 요청과 다릅니다.")
+    return saved
 
 
 @task(retries=3, retry_delay_seconds=[2, 5, 10], retry_condition_fn=retry_storage)
@@ -118,11 +141,18 @@ def read_index(source_key: str) -> tuple[dict[str, tuple[str, str]], str | None]
 
 @task(retries=3, retry_delay_seconds=[2, 5, 10], retry_condition_fn=retry_storage)
 def merge_index(source_key: str, additions: dict[str, tuple[str, str]]) -> None:
-    """재시도마다 최신 CSV를 읽어 병합한다. 낡은 ETag로 PUT만 반복하지 않는다."""
+    """재시도마다 최신 CSV를 읽어 병합한다. 낡은 ETag로 PUT만 반복하지 않는다.
+
+    complete·failed는 바뀌지 않는다. incomplete만 complete·failed로 바뀌고, 다시 incomplete면
+    처음 기록한 시각을 유지해 재수집 기한을 그 시각부터 센다.
+    """
     if not additions:
         return
     entries, etag = read_index.fn(source_key)
-    new = {key: value for key, value in additions.items() if key not in entries}
+    new = {
+        key: value for key, value in additions.items()
+        if key not in entries or (entries[key][0] == "incomplete" and value[0] != "incomplete")
+    }
     if not new:
         return
     entries.update(new)

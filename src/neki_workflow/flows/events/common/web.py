@@ -4,22 +4,26 @@ import hashlib
 import time
 import warnings
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
+from itertools import count
 from urllib.parse import urljoin, urlsplit
 
 import httpx
+from botocore.exceptions import ClientError
 from bs4 import BeautifulSoup
 from PIL import Image
 from prefect import get_run_logger, task
 
 from neki_workflow.flows.events.common.post import CollectedImage, CollectedPost
 from neki_workflow.flows.events.common.storage import (
-    bucket, complete_post, post_prefix, put_object, put_post, read_completed, read_index, merge_index, utc_string,
+    bucket, complete_post, merge_index, post_prefix, put_listing, put_object, put_post, read_completed, read_index,
+    read_listing, utc_string,
 )
 
-MAX_BYTES = 20 * 1024 * 1024
+MAX_BYTES = 10 * 1024 * 1024
 MAX_PIXELS = 40_000_000
+INCOMPLETE_DAYS = 7
 IMAGE_EXTENSIONS = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif"}
 IMAGE_TYPES = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp", "GIF": "image/gif"}
 
@@ -75,7 +79,7 @@ def request(url: str, *, hosts: tuple[str, ...], delay_seconds: float) -> bytes:
                 for chunk in response.iter_bytes():
                     data.extend(chunk)
                     if len(data) > MAX_BYTES:
-                        raise ValueError("수집 파일이 20 MiB 상한을 넘었습니다.")
+                        raise ValueError("수집 파일이 10 MiB 상한을 넘었습니다.")
                 return bytes(data)
     raise ValueError("리디렉션 횟수가 상한을 넘었습니다.")
 
@@ -141,107 +145,139 @@ def read_detail(post: CollectedPost, html: str, *, selector: str) -> None:
         post.images.append(CollectedImage(order, urljoin(post.source_url, src)))
 
 
+def collect_post(
+    post: CollectedPost, *, source_hosts: tuple[str, ...], image_hosts: tuple[str, ...],
+    detail_selector: str, persist: bool, delay_seconds: float,
+) -> tuple[str, str | None, str | None]:
+    """상세와 이미지를 받는다. (결과, 사유, 완료 시각)을 돌려주며 결과는 collected·incomplete·failed다."""
+    logger = get_run_logger()
+    try:
+        html = fetch_page(post.source_url, hosts=source_hosts, delay_seconds=delay_seconds)
+        post.observed_at = datetime.now(timezone.utc).isoformat()
+        read_detail(post, html, selector=detail_selector)
+    except SourceUnavailable:
+        raise
+    except (httpx.HTTPError, ValueError) as error:
+        logger.warning("%s 상세 수집 실패: %s", post.external_id, error)
+        return "incomplete", f"상세 수집 실패: {error}", None
+    if persist:
+        put_post(post)
+    missing = [] if post.image_list_complete else ["읽을 수 없는 이미지 주소"]
+    retryable = False
+    try:
+        for position, image in enumerate(post.images):
+            try:
+                post.images[position] = collect_image(
+                    image, prefix=post_prefix(post), hosts=image_hosts, persist=persist, delay_seconds=delay_seconds
+                )
+            except (httpx.HTTPError, ValueError) as error:
+                logger.warning("%s 이미지 %d 미확보: %s", post.external_id, image.image_order, error)
+                missing.append(f"이미지 {image.image_order}: {error}")
+                retryable = retryable or not permanent(error)
+    finally:
+        # 중간 차단에도 이미 확보한 파일 참조는 잃지 않는다. S3 오류는 전파한다.
+        if persist:
+            logger.info("원문 저장: %s", put_post(post))
+    if persist:
+        completed_at = complete_post(post)
+        if completed_at is not None:
+            return "collected", None, completed_at
+    elif post.image_list_complete is True and all(image.sha256 for image in post.images):
+        return "collected", None, None
+    if retryable:
+        return "incomplete", "; ".join(missing), None
+    # 재시도해도 같은 원인만 남았다. 매 실행 다시 받지 않도록 실패로 남긴다.
+    return "failed", "영구 실패: " + "; ".join(missing), None
+
+
 def collect_posts(
     *, source_key: str, list_url: str, source_hosts: tuple[str, ...],
     image_hosts: tuple[str, ...], parser: Callable[[str, str], list[CollectedPost]],
-    detail_selector: str, pages: int, max_posts: int | None, persist: bool,
-    delay_seconds: float,
+    detail_selector: str, max_posts: int | None, persist: bool, delay_seconds: float,
 ) -> dict[str, int | dict[str, str]]:
-    """지정한 목록 범위를 처리한다. 이미지 일부 실패는 누락 참조로 보존한다."""
-    if pages <= 0 or (max_posts is not None and max_posts <= 0):
-        raise ValueError("pages, max_posts는 양수여야 합니다.")
+    """새 게시물과 인덱스의 미완료 게시물을 수집한다.
+
+    목록은 최신순으로 읽다가 인덱스에 있는 ID(상태 무관)를 만나면 멈춘다. 미완료는 목록을 거치지 않고
+    listing.json의 상세 URL로 다시 받고, 처음 미완료로 기록한 뒤 INCOMPLETE_DAYS가 지나면 실패로 바꾼다.
+    """
+    if max_posts is not None and max_posts <= 0:
+        raise ValueError("max_posts는 양수여야 합니다.")
     if delay_seconds < 0:
         raise ValueError("delay_seconds는 0 이상이어야 합니다.")
     if persist:
         bucket()
-    completed, _ = read_index(source_key) if persist else ({}, None)
+    index, _ = read_index(source_key) if persist else ({}, None)
     logger = get_run_logger()
     records: dict[str, CollectedPost] = {}
-    for page in range(1, pages + 1):
+    for page in count(1):
         url = str(httpx.URL(list_url).copy_merge_params({"page": page}))
         html = fetch_page(url, hosts=source_hosts, delay_seconds=delay_seconds)
-        observed_at = datetime.now(timezone.utc).isoformat()
-        found = parser(html, observed_at)
+        found = parser(html, datetime.now(timezone.utc).isoformat())
         if not found:
             if page == 1:
                 raise ValueError("목록 게시물이 없습니다. 빈 목록 또는 파서 변경 확인이 필요합니다.")
             break
-        new = [post for post in found if post.external_id not in records]
-        if not new:
-            break
+        known = next((i for i, post in enumerate(found) if post.external_id in index), None)
+        new = [post for post in found[:known] if post.external_id not in records]
         for post in new:
             records[post.external_id] = post
-        if max_posts is not None and len(records) >= max_posts:
+        # 최신순이라 아는 ID 뒤는 이미 처리한 게시물이다. 같은 목록이 반복되는 출처도 여기서 끝난다.
+        if known is not None or not new or (max_posts is not None and len(records) >= max_posts):
             break
     posts = list(records.values())[:max_posts]
-    detailed = 0
-    summary = dict(discovered=len(posts), skipped=0, collected=0, recovered=0, incomplete=0, failed=0)
+    summary = dict(discovered=len(posts), retried=0, collected=0, recovered=0, incomplete=0, failed=0)
     reasons: dict[str, str] = {}
     additions: dict[str, tuple[str, str]] = {}
+    now = datetime.now(timezone.utc)
+    targets: list[tuple[CollectedPost, str]] = []
     for post in posts:
         if post.source_key != source_key:
             raise ValueError("목록 게시물의 출처가 요청과 다릅니다.")
-        if post.external_id in completed:
-            summary["skipped"] += 1
-            continue
         saved_at = read_completed(post) if persist else None
         if saved_at is not None:
             additions[post.external_id] = ("complete", saved_at)
             summary["recovered"] += 1
             continue
-        # 상세 요청 실패 시에도 목록에서 확보한 원문은 보존한다.
+        # 상세 요청이 실패해도 목록 원문은 남고, 미완료 재수집이 여기서 시작한다.
         if persist:
-            put_post(post)
-        try:
-            html = fetch_page(post.source_url, hosts=source_hosts, delay_seconds=delay_seconds)
-            post.observed_at = datetime.now(timezone.utc).isoformat()
-            read_detail(post, html, selector=detail_selector)
-            detailed += 1
-        except SourceUnavailable:
-            raise
-        except (httpx.HTTPError, ValueError) as error:
-            logger.warning("%s 상세 수집 실패: %s", post.external_id, error)
-            summary["incomplete"] += 1
-            reasons[post.external_id] = f"상세 수집 실패: {error}"
+            put_listing(post)
+        targets.append((post, utc_string(now)))
+    for external_id, (status, recorded_at) in sorted(index.items()):
+        if status != "incomplete":
             continue
-        if persist:
-            put_post(post)
-        missing = [] if post.image_list_complete else ["읽을 수 없는 이미지 주소"]
-        retryable = False
+        if now - datetime.fromisoformat(recorded_at) >= timedelta(days=INCOMPLETE_DAYS):
+            additions[external_id] = ("failed", utc_string(now))
+            summary["failed"] += 1
+            reasons[external_id] = f"영구 실패: {INCOMPLETE_DAYS}일 넘게 미완료"
+            continue
         try:
-            for position, image in enumerate(post.images):
-                try:
-                    post.images[position] = collect_image(
-                        image, prefix=post_prefix(post), hosts=image_hosts, persist=persist, delay_seconds=delay_seconds
-                    )
-                except (httpx.HTTPError, ValueError) as error:
-                    logger.warning("%s 이미지 %d 미확보: %s", post.external_id, image.image_order, error)
-                    missing.append(f"이미지 {image.image_order}: {error}")
-                    retryable = retryable or not permanent(error)
-        finally:
-            # 중간 차단에도 이미 확보한 파일 참조는 잃지 않는다. S3 오류는 전파한다.
-            if persist:
-                uri = put_post(post)
-                logger.info("원문 저장: %s", uri)
-        if persist:
-            completed_at = complete_post(post)
+            targets.append((read_listing(source_key, external_id), recorded_at))
+        except ClientError as error:
+            if error.response["Error"]["Code"] != "NoSuchKey":
+                raise
+            additions[external_id] = ("failed", utc_string(now))
+            summary["failed"] += 1
+            reasons[external_id] = "영구 실패: 목록 원문(listing.json)이 없음"
+            continue
+        summary["retried"] += 1
+    detailed = 0
+    for post, incomplete_since in targets:
+        result, reason, completed_at = collect_post(
+            post, source_hosts=source_hosts, image_hosts=image_hosts, detail_selector=detail_selector,
+            persist=persist, delay_seconds=delay_seconds,
+        )
+        detailed += post.raw_content.get("detail") is not None
+        summary[result] += 1
+        if reason:
+            reasons[post.external_id] = reason
+        if result == "collected":
             if completed_at is not None:
                 additions[post.external_id] = ("complete", completed_at)
-            complete = completed_at is not None
+        elif result == "incomplete":
+            additions[post.external_id] = ("incomplete", incomplete_since)
         else:
-            complete = post.image_list_complete is True and all(image.sha256 for image in post.images)
-        if complete:
-            summary["collected"] += 1
-        elif retryable:
-            summary["incomplete"] += 1
-            reasons[post.external_id] = "; ".join(missing)
-        else:
-            # 재시도해도 같은 원인만 남았다. 매 실행 다시 받지 않도록 CSV에 남긴다.
-            summary["failed"] += 1
-            reasons[post.external_id] = "영구 실패: " + "; ".join(missing)
-            if persist:
-                additions[post.external_id] = ("failed", utc_string(datetime.now(timezone.utc)))
-    if not detailed and len(posts) > summary["skipped"] + summary["recovered"]:
+            additions[post.external_id] = ("failed", utc_string(datetime.now(timezone.utc)))
+    if targets and not detailed:
         raise RuntimeError("상세 수집이 전부 실패했습니다. 저장한 목록 원문을 확인하세요.")
     if persist and additions:
         merge_index(source_key, additions)
