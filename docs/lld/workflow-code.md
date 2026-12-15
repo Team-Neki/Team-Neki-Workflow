@@ -15,6 +15,7 @@ src/neki_workflow/
       photoism.py          브랜드 단독 실행 설정
       enrich.py
       sync.py
+    notification/         알림 잡 deployment 셋 (잡마다 build())
     search_index.py
   flows/
     stores/
@@ -30,6 +31,7 @@ src/neki_workflow/
       collect/             브랜드 소식: photosignature.py, harufilm.py
       common/              원문 스키마·HTTP·이미지 검증·S3 저장
     search_index/          서버 색인 Job 실행
+    notification/          서버 알림 발송 Job 실행
     common/                도메인 공통 DB 연결·알림
 aws/config                로컬 개발용 AWS 프로파일
 compose.yaml              로컬 S3 (LocalStack)
