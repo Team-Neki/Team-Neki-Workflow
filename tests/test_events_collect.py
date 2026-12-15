@@ -1,6 +1,7 @@
 """원문 보존·부분 이미지 실패·중복 저장 계약. 외부 사이트나 DB에 쓰지 않는다."""
 
 from copy import deepcopy
+from functools import partial
 from io import BytesIO
 from unittest.mock import ANY, Mock
 
@@ -168,7 +169,7 @@ def run_collect(monkeypatch, image_error=None):
         return CollectedImage(1, image.source_url, "events/images/hash.png", "hash", "image/png", 50)
     monkeypatch.setattr(web, "collect_image", collect_image)
     kwargs = dict(source_key="harufilm-notices", list_url="https://harufilm.com/notices", source_hosts=("harufilm.com",),
-                  image_hosts=("harufilm.com",), parser=parse_harufilm, detail_selector=".notice-content",
+                  image_hosts=("harufilm.com",), parser=parse_harufilm, read=partial(web.read_detail, selector=".notice-content"),
                   max_posts=None, persist=True, delay_seconds=0)
     return snapshots, listings, kwargs
 
@@ -260,6 +261,24 @@ def test_any_indexed_status_stops_listing(monkeypatch):
     monkeypatch.setattr(web, "collect_image", Mock(side_effect=AssertionError("indexed image requested")))
     assert web.collect_posts(**kwargs)["discovered"] == 0
     assert fetch.call_count == 1
+
+
+def test_single_page_source_skips_known_ids_without_stopping(monkeypatch):
+    """Instagram처럼 고정 게시물(18)이 앞에 오는 한 페이지 목록은 그 뒤의 새 게시물도 처리한다."""
+    _, _, kwargs = run_collect(monkeypatch)
+    monkeypatch.setattr(web, "read_index", lambda _: ({"18": ("complete", OBSERVED), "17": ("failed", OBSERVED)}, "e"))
+    reads, calls = [], []
+    def read(post):
+        reads.append(post.external_id)
+        return OBSERVED
+    def fetch(url, **kw):
+        calls.append(url)
+        return listing(18, 20, 17, 19)
+    monkeypatch.setattr(web, "read_completed", read)
+    summary = web.collect_posts(**kwargs, fetch=fetch, paged=False)
+    assert (summary["discovered"], summary["recovered"]) == (2, 2)
+    assert reads == ["20", "19"]
+    assert calls == ["https://harufilm.com/notices"]
 
 
 def test_incomplete_post_is_retried_from_listing_without_list_scan(monkeypatch):

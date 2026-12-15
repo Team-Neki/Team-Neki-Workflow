@@ -477,19 +477,22 @@ UI에서 꺼둔 스케줄이 배포할 때마다 되살아납니다. Airflow에�
 
 정책은 `docs/spec/events-collect.md`, 상위 설계는
 [Sprint HLD](https://sprint.suitestudy.com:4641/wiki/cmve1qomb005hka01j1l6xpm9)입니다.
-포토시그니처 프레임과 하루필름 공지를 `flows/events/collect/`에서 수집합니다.
+포토시그니처 프레임과 하루필름 공지, 인생네컷·포토이즘·포토그레이·돈룩업 공식 Instagram을
+`flows/events/collect/`에서 수집합니다.
 OCR·기간 판정·운영 DB 반영은 후속 enrich의 책임입니다.
 
 - 브랜드: 실행 인자 없음. 출처 모듈이 `Platform` 값(`tb_brand.code`)을 원문 `brand_code`에 기록. 운영 `brand_id` 변환은 enrich 책임
 - 목록: 최신순으로 읽다가 `collected.csv`에 있는 ID를 만나면 멈춤. 인덱스가 비어 있는 첫 실행은 게시판 끝까지 읽음
+- Instagram: 로그인 없이 headless Chromium으로 공개 프로필 첫 화면(최근 12개)과 게시물 페이지만 받음. 고정 게시물이 앞에 오므로 멈추지 않고 인덱스에 없는 ID를 모두 처리. 로컬 실행 전 `uv run playwright install --only-shell chromium`으로 브라우저를 받음
 - 미완료: CSV에 `incomplete`로 남기고 다음 실행에서 `listing.json`으로 다시 수집. 7일 넘게 미완료면 `failed`
 - `max_posts`: 로컬 확인용 새 게시물 수 제한, 기본 제한 없음
 - `persist=False`: 인덱스를 읽지 않고 S3 쓰기 없이 원문·이미지 다운로드와 검증 수행. 게시판 끝까지 읽지 않도록 `max_posts`와 함께 씀
-- 수동 deployment: `photosignature-events`, `harufilm-events`. cron 없음
+- 수동 deployment: `photosignature-events`, `harufilm-events`, `lifefourcuts-events`, `photoism-events`, `photogray-events`, `dontlxxkup-events`. cron 없음
 
 ```bash
 make photosignature-events
 make harufilm-events
+make photogray-events   # Instagram 출처도 같은 형식
 ```
 
 ### 로컬 S3 저장 (LocalStack)

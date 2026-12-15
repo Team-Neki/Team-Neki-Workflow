@@ -22,7 +22,7 @@ endif
 PREFECT_ENV = PREFECT_API_URL=$(API_URL)
 
 .DEFAULT_GOAL := help
-.PHONY: photosignature-events harufilm-events
+.PHONY: photosignature-events harufilm-events lifefourcuts-events photoism-events photogray-events dontlxxkup-events
 .PHONY: help setup check spec-check hello lifefourcuts photoism dontlxxkup photosignature \
 	photogray planbstudio picdot monomansion harufilm photolabplus broomstudio \
 	collect enrich stores-sync stores-sync-dry-run test-stores-sync-db search-index legal-dong subway-station localstack localstack-down s3-init s3-ls \
@@ -229,3 +229,15 @@ photosignature-events: ## 포토시그니처 브랜드 소식 원문과 이미�
 
 harufilm-events: ## 하루필름 브랜드 소식 원문과 이미지를 S3에 저장한다
 	$(UV) run python -c "from neki_workflow.flows.events.collect.harufilm import harufilm_events; harufilm_events()"
+
+lifefourcuts-events: ## 인생네컷 Instagram 브랜드 소식 원문과 이미지를 S3에 저장한다
+	$(UV) run python -c "from neki_workflow.flows.events.collect.lifefourcuts import lifefourcuts_events; lifefourcuts_events()"
+
+photoism-events: ## 포토이즘 Instagram 브랜드 소식 원문과 이미지를 S3에 저장한다
+	$(UV) run python -c "from neki_workflow.flows.events.collect.photoism import photoism_events; photoism_events()"
+
+photogray-events: ## 포토그레이 Instagram 브랜드 소식 원문과 이미지를 S3에 저장한다
+	$(UV) run python -c "from neki_workflow.flows.events.collect.photogray import photogray_events; photogray_events()"
+
+dontlxxkup-events: ## 돈룩업 Instagram 브랜드 소식 원문과 이미지를 S3에 저장한다
+	$(UV) run python -c "from neki_workflow.flows.events.collect.dontlxxkup import dontlxxkup_events; dontlxxkup_events()"

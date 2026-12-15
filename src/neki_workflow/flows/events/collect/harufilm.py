@@ -1,13 +1,14 @@
 """하루필름 공지의 원문과 이미지를 수집한다. 이미지 OCR은 enrich 책임이다."""
 
 import re
+from functools import partial
 from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 from prefect import flow
 
 from neki_workflow.flows.events.common.post import CollectedPost
-from neki_workflow.flows.events.common.web import checked_url, collect_posts
+from neki_workflow.flows.events.common.web import checked_url, collect_posts, read_detail
 from neki_workflow.flows.stores.common.platform import Platform
 
 # 2026-11 사이트 개편으로 /301/ 게시판이 없어졌다. 게시물 ID 체계가 달라 source_key도 새로 둔다.
@@ -46,6 +47,6 @@ def harufilm_events(
     """공지 전체를 수집 대상으로 삼는다. 기간 미표기나 이미지 0장도 제외하지 않는다."""
     return collect_posts(
         source_key=SOURCE_KEY, list_url=LIST_URL, source_hosts=HOSTS, image_hosts=HOSTS,
-        parser=parse_posts, detail_selector=".notice-content", max_posts=max_posts,
+        parser=parse_posts, read=partial(read_detail, selector=".notice-content"), max_posts=max_posts,
         persist=persist, delay_seconds=delay_seconds,
     )
