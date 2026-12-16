@@ -1,13 +1,14 @@
 """포토시그니처 프레임 게시판의 원문과 이미지를 수집한다."""
 
 import re
+from functools import partial
 from urllib.parse import parse_qs, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 from prefect import flow
 
 from neki_workflow.flows.events.common.post import CollectedPost
-from neki_workflow.flows.events.common.web import checked_url, collect_posts
+from neki_workflow.flows.events.common.web import checked_url, collect_posts, read_detail
 from neki_workflow.flows.stores.common.platform import Platform
 
 LIST_URL = "https://photosignature.co.kr/bbs/board.php?bo_table=frame"
@@ -55,5 +56,5 @@ def photosignature_events(
     """
     return collect_posts(
         source_key=SOURCE_KEY, list_url=LIST_URL, source_hosts=HOSTS, image_hosts=HOSTS,
-        parser=parse_posts, detail_selector=".bo_v_con", max_posts=max_posts, persist=persist, delay_seconds=delay_seconds,
+        parser=parse_posts, read=partial(read_detail, selector=".bo_v_con"), max_posts=max_posts, persist=persist, delay_seconds=delay_seconds,
     )

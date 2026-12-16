@@ -1,11 +1,12 @@
 # 브랜드 소식 수집
 
 설계: [브랜드 소식 파이프라인 HLD](https://sprint.suitestudy.com:4641/wiki/cmve1qomb005hka01j1l6xpm9).
-구현 티켓: BACKEND-258, BACKEND-316(HLD 기준 수집 규칙). 이 문서는 collect의 구현 계약이며 공개·정렬은 enrich 이후 책임이다.
+구현 티켓: BACKEND-258, BACKEND-316(HLD 기준 수집 규칙), BACKEND-317(Instagram). 이 문서는 collect의 구현 계약이며 공개·정렬은 enrich 이후 책임이다.
 
 ## 범위
 
-- 포토시그니처 frame 게시판과 하루필름 공지(`/notices`)의 목록·상세·이미지 수집. 하루필름은 2026-11 사이트 개편으로 기존 301 게시판이 없어져 공지 목록으로 옮겼고, 게시물 ID 체계가 달라 source_key를 `harufilm-notices`로 새로 둠.
+- 포토시그니처 frame 게시판의 목록·상세·이미지 수집. 하루필름은 2026-12 소식을 Instagram으로 옮겨 공지 게시판(`harufilm-notices`) 수집을 그만둠. 이미 저장한 `harufilm-notices` 원문은 그대로 둠.
+- 인생네컷·포토이즘·포토그레이·돈룩업·하루필름은 공식 Instagram 계정의 게시물·이미지 수집. 규칙은 아래 Instagram 절.
 - 브랜드별 파일은 `flows/events/collect/<브랜드>.py`. 공통 HTTP·이미지·저장은 events 내부에서 공유.
 - 브랜드는 실행 인자로 받지 않음. 출처 모듈이 `Platform` 값(`tb_brand.code`)을 상수로 두고 원문 `brand_code`에 기록. 운영 `brand_id` 변환은 DB에 반영하는 enrich 책임.
 - 수집 일정은 첫 전체 수집 계획과 함께 정하므로 deployment에 cron을 두지 않음.
@@ -25,7 +26,7 @@
 ## 신규 수집과 재수집
 
 - 신규 수집 : 목록을 최신순으로 페이지 제한 없이 읽다가 인덱스에 있는 ID를 만나면 멈춤. 상태가 완료든 실패든 미완료든 멈춤. 그 ID 뒤의 게시물과 다음 페이지는 요청하지 않음. 빈 페이지나 새 ID 없는 페이지(같은 목록 반복)에서도 멈춤. 첫 페이지가 비면 실패.
-- 고정 게시물은 멈춤 판단에서 제외함. 포토시그니처·하루필름 목록에는 고정 게시물이 없음(2026-12-02 확인). 고정 게시물이 있는 출처를 추가하면 파서가 고정 여부를 돌려주게 바꿈.
+- 고정 게시물은 멈춤 판단에서 제외함. 포토시그니처 목록에는 고정 게시물이 없음(2026-12-02 확인). Instagram은 목록이 한 페이지라 멈추지 않고 인덱스에 없는 ID를 모두 처리함.
 - 인덱스가 비어 있으면(첫 실행) 게시판 끝까지 읽음. 포토시그니처는 2026-11-29 기준 589건, 목록 약 50페이지.
 - 인덱스에 없는 ID만 `post.json`을 조회. 유효한 완료 원문이 있으면 외부 요청 없이 완료로 복구.
 - 재수집 : 인덱스의 미완료 게시물은 목록을 거치지 않고 `listing.json`의 상세 URL로 다시 수집. 처음 미완료로 기록한 지 7일이 지나면 요청 없이 실패로 바꿈. `listing.json`이 없으면 실패로 기록.
@@ -39,13 +40,35 @@
   observed_at, raw_content, title, body, published_at_raw, frame_period_raw,
   image_list_complete, images. 미제공 정보는 null, 게시일 미상도 수집.
 - raw_content에는 목록 페이지(listing)와 상세 페이지(detail)의 응답 HTML 전체를 가공 없이 보존(schema_version 2). 선택자가 깨져도 저장본으로 다시 파싱하기 위함. 같은 목록 페이지에서 나온 게시물은 같은 listing을 가짐. 요청 쿠키·응답 헤더는 저장하지 않음.
-- 기간 문자열은 원문 그대로 보존. 하루필름 이미지 OCR, 연도 보완, 프레임 기간 판정은 enrich 책임.
+- 기간 문자열은 원문 그대로 보존. 이미지 OCR, 연도 보완, 프레임 기간 판정은 enrich 책임.
 - 이미지 순서는 원문 순서 유지. URL을 발견했으나 다운로드 실패 시 해당 순서·URL을 남기고 파일 정보는 null.
 - 상세 본문을 찾지 못하면 image_list_complete=null. 본문을 확인했더라도 읽을 수 없는 이미지 주소가 있으면 false. 이미지 0장도 메타데이터 보존.
 - 목록에서 처음 발견한 원문은 상세 요청 전에 `listing.json`으로 한 번만 저장(이미 있으면 유지). 상세 이후 원문은 이미지 처리 전에 먼저 저장하고 처리 후 보완본 저장. 보완본이 생겨도 이전 산출물 유지.
 - enrich는 상세를 확인한 단계별 원문 중 observed_at 최대를 입력으로 쓰고, 미확보 이미지는 같은 게시물의 이전 원문에서 source_url로 보완([enrich 입력 원문 선택 ADR](https://sprint.suitestudy.com:4641/wiki/cmw6t0otv006nl601zproyv70)). 이를 위해 collect는 단계별 원문을 덮어쓰지 않고, observed_at을 상세 요청 시각으로 두며(같은 실행의 상세·이미지 단계 원문은 같은 값), 같은 관측 안에서 이미지 정보를 제거하지 않고, 게시물 폴더의 이미지를 지우지 않음.
-- HTTPS 출처·CDN 허용 호스트만 요청하고 리디렉션도 매번 검증. 요청 간 기본 1초 간격.
+- HTTPS 출처·CDN 허용 호스트만 요청하고 리디렉션도 매번 검증. 요청 간 기본 1초 간격(Instagram은 아래 절). 허용 호스트가 `.`으로 시작하면 그 도메인의 하위 호스트를 허용.
 - 응답·이미지 최대 10 MiB, 이미지 최대 4천만 픽셀. 넘으면 영구 실패. Pillow로 JPEG·PNG·WebP·GIF 파일을 검증하고 원래 바이트를 보존. 형식 변환은 하지 않음.
+
+## Instagram
+
+| 브랜드 | 계정 | source_key |
+|---|---|---|
+| 인생네컷 | `life4cuts_official` | `lifefourcuts-instagram` |
+| 포토이즘 | `photoism.kr` | `photoism-instagram` |
+| 포토그레이 | `photogray_official` | `photogray-instagram` |
+| 돈룩업 | `dontlookup.official` | `dontlookup-instagram` |
+| 하루필름 | `haru.film_` | `harufilm-instagram` |
+
+- 로그인 없이 공개 프로필과 게시물 페이지만 요청. 로그인·인증·차단을 우회하지 않음.
+- 페이지는 headless Chromium(Playwright)으로 받음. 일반 HTTP 요청에는 게시물 목록과 내장 JSON이 없는 빈 화면이 옴(2026-12-15 로컬·k3s 노드 IP 실측). 문서 요청만 보내고 스크립트·XHR·이미지 같은 하위 요청은 막아 페이지당 Instagram 요청을 1건으로 유지. 목록과 게시물 데이터는 응답 HTML에 이미 들어 있음.
+- Instagram 문서 요청 전마다 2초~60초 사이 균등 무작위로 쉼(최대 1분). 게시물 12건이면 실행당 평균 약 7분. 이미지는 CDN(`*.cdninstagram.com`, `*.fbcdn.net`)에서 웹 게시판과 같은 HTTP 경로로 받음.
+- 목록은 익명 프로필 첫 화면의 최근 게시물 12개뿐이라 페이지가 하나. 첫 실행도 12개까지만 수집하며 그 이전 게시물은 받지 않음.
+- 고정 게시물이 목록 앞에 오지만 익명 응답에는 고정 표시가 없음. 따라서 아는 ID에서 멈추지 않고 12개 중 인덱스에 없는 게시물을 모두 처리함.
+- 게시물 ID(external_id)는 shortcode. 작성자가 등록 계정인 게시물만 수집하고, 다른 계정이 올리고 공동 작성자로 등록 계정을 넣은 게시물은 제외.
+- 동영상 게시물(`media_type` 2)은 목록에서 제외. 여러 장 게시물 안의 동영상 항목은 건너뛰고 이미지 항목만 원문 순서로 수집.
+- title은 캡션 첫 줄, body는 캡션 전체, published_at_raw는 게시물 JSON의 `taken_at`(Unix 초) 문자열. source_type은 `instagram`.
+- 이미지는 게시물 JSON `image_versions2.candidates`의 첫 후보(원본 크기). 서명된 CDN URL은 그대로 요청하고 바꾸지 않음. URL은 만료되므로 같은 실행에서 바로 받음.
+- 상세 응답에서 같은 shortcode의 게시물 JSON을 찾지 못하면 상세 실패(incomplete). 목록에서 게시물을 하나도 찾지 못하면 flow 실패.
+- 401/403/429, 로그인(`/accounts/login`)·확인(`/challenge`, `/checkpoint`) 페이지로의 이동은 해당 flow 중단.
 
 ## S3와 실패
 
@@ -60,15 +83,22 @@
 
 ## 검증
 
-`make check`: 출처별 파싱, 아는 ID에서 목록 중단, 미완료 기록·재수집·기한 초과, 부분 실패, 차단 중단, 실제 파일 검증, S3 중복 생성 방지와 deployment entrypoint 확인.
+`make check`: 출처별 파싱, 아는 ID에서 목록 중단, 한 페이지 목록의 아는 ID 건너뛰기, Instagram 차단·로그인 판정, 미완료 기록·재수집·기한 초과, 부분 실패, 차단 중단, 실제 파일 검증, S3 중복 생성 방지와 deployment entrypoint 확인.
 실제 사이트 확인은 max_posts=1/persist=False로 제한. 운영 S3·DB 쓰기 없이 수행.
 
 ## 구현 위치
 
-- `src/neki_workflow/flows/events/collect/photosignature.py:48` `def photosignature_events(`
-- `src/neki_workflow/flows/events/collect/harufilm.py:43` `def harufilm_events(`
-- `src/neki_workflow/flows/events/common/web.py:193` `def collect_posts(`
-- `src/neki_workflow/flows/events/common/web.py:148` `def collect_post(`
+- `src/neki_workflow/flows/events/collect/photosignature.py:49` `def photosignature_events(`
+- `src/neki_workflow/flows/events/collect/harufilm.py:16` `def harufilm_events(`
+- `src/neki_workflow/flows/events/collect/lifefourcuts.py:13` `def lifefourcuts_events(`
+- `src/neki_workflow/flows/events/collect/photoism.py:13` `def photoism_events(`
+- `src/neki_workflow/flows/events/collect/photogray.py:13` `def photogray_events(`
+- `src/neki_workflow/flows/events/collect/dontlxxkup.py:13` `def dontlxxkup_events(`
+- `src/neki_workflow/flows/events/common/instagram.py:34` `def fetch_document(`
+- `src/neki_workflow/flows/events/common/instagram.py:94` `def parse_profile(`
+- `src/neki_workflow/flows/events/common/instagram.py:113` `def read_post(`
+- `src/neki_workflow/flows/events/common/web.py:202` `def collect_posts(`
+- `src/neki_workflow/flows/events/common/web.py:157` `def collect_post(`
 - `src/neki_workflow/flows/events/common/storage.py:25` `def put_object(`
 - `src/neki_workflow/flows/events/common/storage.py:49` `def put_listing(`
 - `src/neki_workflow/flows/events/common/storage.py:102` `def read_listing(`

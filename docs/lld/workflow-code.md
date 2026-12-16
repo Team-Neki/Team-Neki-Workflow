@@ -27,8 +27,8 @@ src/neki_workflow/
       sync/                지점 마스터 동기화
       common/              지점 스키마·S3 적재·manifest·수집 공통 코드
     events/
-      collect/             브랜드 소식: photosignature.py, harufilm.py
-      common/              원문 스키마·HTTP·이미지 검증·S3 저장
+      collect/             브랜드 소식: 웹 게시판(photosignature), Instagram(lifefourcuts, photoism, photogray, dontlxxkup, harufilm)
+      common/              원문 스키마·HTTP·이미지 검증·S3 저장, instagram.py(브라우저 수집)
     search_index/          서버 색인 Job 실행
     common/                도메인 공통 DB 연결·알림
 aws/config                로컬 개발용 AWS 프로파일

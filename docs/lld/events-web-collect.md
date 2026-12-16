@@ -26,8 +26,8 @@ events/raw/<source_key>/
 
 | 항목 | 계약 |
 |---|---|
-| `source_key` | `photosignature-frames`, `harufilm-notices`처럼 수집 출처 구분. 브랜드에 여러 게시판이 있으면 각각 분리 |
-| `external_id` | 원문 게시물 ID 문자열. 포토시그니처 `wr_id`, 하루필름 `/notices/<id>`의 숫자. CSV가 관리하는 값은 브랜드 ID가 아닌 게시물 ID |
+| `source_key` | `photosignature-frames`처럼 수집 출처 구분. 브랜드에 여러 게시판이 있으면 각각 분리 |
+| `external_id` | 원문 게시물 ID 문자열. 포토시그니처 `wr_id`. CSV가 관리하는 값은 브랜드 ID가 아닌 게시물 ID |
 | `brand_code` | 원문 JSON에 보존하는 `tb_brand.code`(`Platform` 값). 출처 모듈 상수. 인덱스의 식별 키로 사용하지 않음 |
 | `collected.csv` | 해당 출처에서 한 번이라도 처리한 ID의 수집 상태(완료·영구 실패·미완료) 인덱스 |
 | `listing.json` | 목록에서 처음 발견한 원문. 한 번만 생성. 미완료 재수집이 목록을 다시 읽지 않고 여기서 상세 URL과 목록 정보를 가져옴 |

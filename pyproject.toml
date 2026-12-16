@@ -23,6 +23,9 @@ dependencies = [
     "prefect-kubernetes==0.7.12",
     # 브랜드 소식 이미지의 실제 파일 형식과 손상 여부를 검증한다.
     "pillow>=11.0",
+    # Instagram 은 일반 HTTP 요청에 게시물 데이터를 주지 않아 headless Chromium 으로 받는다.
+    # Dockerfile 의 PLAYWRIGHT_VERSION 과 같아야 한다(브라우저가 패키지 버전에 묶인다).
+    "playwright==1.66.0",
 ]
 
 [dependency-groups]

@@ -1,18 +1,21 @@
 """원문 보존·부분 이미지 실패·중복 저장 계약. 외부 사이트나 DB에 쓰지 않는다."""
 
+import re
 from copy import deepcopy
+from functools import partial
 from io import BytesIO
+from urllib.parse import urljoin, urlsplit
 from unittest.mock import ANY, Mock
 
 import httpx
 import pytest
+from bs4 import BeautifulSoup
 from botocore.exceptions import ClientError
 from PIL import Image
 
-from neki_workflow.flows.events.collect.harufilm import parse_posts as parse_harufilm
 from neki_workflow.flows.events.collect.photosignature import parse_posts as parse_signature
 from neki_workflow.flows.events.common import storage, web
-from neki_workflow.flows.events.common.post import CollectedImage
+from neki_workflow.flows.events.common.post import CollectedImage, CollectedPost
 
 OBSERVED = "2026-10-19T03:00:00+00:00"
 SIGNATURE = '''<div id="bo_gall"><ul class="listBox"><li>
@@ -22,6 +25,32 @@ SIGNATURE = '''<div id="bo_gall"><ul class="listBox"><li>
 HARUFILM = '''<main><ul><li><a href="/notices/18"><div><p class="truncate font-semibold">하루필름 소식</p>
 <p class="text-sm">Hello harufilm</p></div><time datetime="2026-11-05">2026-11-05</time></a></li></ul>
 <input value="not-for-storage"><script>ignore()</script></main>'''
+LIST_URL = "https://harufilm.com/notices"
+HOSTS = ("harufilm.com",)
+
+
+# 예전 하루필름 공지 게시판(2026-12 Instagram으로 이전) 형태의 예시 파서. 페이지 게시판 공통 동작을 검증한다.
+def parse_harufilm(html: str, observed_at: str) -> list[CollectedPost]:
+    """목록 링크의 /notices/<id>를 ID로 쓴다. 목록에 고정 공지 표시가 없다."""
+    soup = BeautifulSoup(html, "html.parser")
+    posts: dict[str, CollectedPost] = {}
+    for link in soup.select("main li > a[href]"):
+        url = web.checked_url(urljoin(LIST_URL, link["href"]), HOSTS)
+        match = re.fullmatch(r"/notices/(\d+)/?", urlsplit(url).path)
+        if match is None:
+            continue
+        external_id = match.group(1)
+        title = link.select_one("p")
+        published = link.select_one("time")
+        posts[external_id] = CollectedPost(
+            brand_code="HARUFILM", source_key="harufilm-notices", external_id=external_id,
+            source_url=f"{LIST_URL}/{external_id}", observed_at=observed_at,
+            raw_content={"listing": html, "detail": None},
+            title=title.get_text(strip=True) or None if title else None,
+            published_at_raw=published.get("datetime") or published.get_text(strip=True) or None
+            if published else None,
+        )
+    return list(posts.values())
 
 
 def png() -> bytes:
@@ -168,7 +197,7 @@ def run_collect(monkeypatch, image_error=None):
         return CollectedImage(1, image.source_url, "events/images/hash.png", "hash", "image/png", 50)
     monkeypatch.setattr(web, "collect_image", collect_image)
     kwargs = dict(source_key="harufilm-notices", list_url="https://harufilm.com/notices", source_hosts=("harufilm.com",),
-                  image_hosts=("harufilm.com",), parser=parse_harufilm, detail_selector=".notice-content",
+                  image_hosts=("harufilm.com",), parser=parse_harufilm, read=partial(web.read_detail, selector=".notice-content"),
                   max_posts=None, persist=True, delay_seconds=0)
     return snapshots, listings, kwargs
 
@@ -260,6 +289,24 @@ def test_any_indexed_status_stops_listing(monkeypatch):
     monkeypatch.setattr(web, "collect_image", Mock(side_effect=AssertionError("indexed image requested")))
     assert web.collect_posts(**kwargs)["discovered"] == 0
     assert fetch.call_count == 1
+
+
+def test_single_page_source_skips_known_ids_without_stopping(monkeypatch):
+    """Instagram처럼 고정 게시물(18)이 앞에 오는 한 페이지 목록은 그 뒤의 새 게시물도 처리한다."""
+    _, _, kwargs = run_collect(monkeypatch)
+    monkeypatch.setattr(web, "read_index", lambda _: ({"18": ("complete", OBSERVED), "17": ("failed", OBSERVED)}, "e"))
+    reads, calls = [], []
+    def read(post):
+        reads.append(post.external_id)
+        return OBSERVED
+    def fetch(url, **kw):
+        calls.append(url)
+        return listing(18, 20, 17, 19)
+    monkeypatch.setattr(web, "read_completed", read)
+    summary = web.collect_posts(**kwargs, fetch=fetch, paged=False)
+    assert (summary["discovered"], summary["recovered"]) == (2, 2)
+    assert reads == ["20", "19"]
+    assert calls == ["https://harufilm.com/notices"]
 
 
 def test_incomplete_post_is_retried_from_listing_without_list_scan(monkeypatch):
