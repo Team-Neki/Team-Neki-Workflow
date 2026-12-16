@@ -149,3 +149,13 @@ def test_browser_errors_become_transport_errors(monkeypatch):
     page.goto = fail
     with pytest.raises(httpx.TransportError):
         fetch()
+
+
+def test_waits_random_interval_up_to_one_minute(monkeypatch):
+    fake_browser(monkeypatch, 200, "https://www.instagram.com/photogray_official/")
+    waits = []
+    monkeypatch.setattr(instagram.time, "sleep", waits.append)
+    for _ in range(50):
+        instagram.fetch_document.fn(
+            "https://www.instagram.com/photogray_official/", hosts=instagram.HOSTS, delay_seconds=2)
+    assert all(2 <= w <= 60 for w in waits) and max(waits) - min(waits) > 10

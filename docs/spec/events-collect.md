@@ -45,7 +45,7 @@
 - 상세 본문을 찾지 못하면 image_list_complete=null. 본문을 확인했더라도 읽을 수 없는 이미지 주소가 있으면 false. 이미지 0장도 메타데이터 보존.
 - 목록에서 처음 발견한 원문은 상세 요청 전에 `listing.json`으로 한 번만 저장(이미 있으면 유지). 상세 이후 원문은 이미지 처리 전에 먼저 저장하고 처리 후 보완본 저장. 보완본이 생겨도 이전 산출물 유지.
 - enrich는 상세를 확인한 단계별 원문 중 observed_at 최대를 입력으로 쓰고, 미확보 이미지는 같은 게시물의 이전 원문에서 source_url로 보완([enrich 입력 원문 선택 ADR](https://sprint.suitestudy.com:4641/wiki/cmw6t0otv006nl601zproyv70)). 이를 위해 collect는 단계별 원문을 덮어쓰지 않고, observed_at을 상세 요청 시각으로 두며(같은 실행의 상세·이미지 단계 원문은 같은 값), 같은 관측 안에서 이미지 정보를 제거하지 않고, 게시물 폴더의 이미지를 지우지 않음.
-- HTTPS 출처·CDN 허용 호스트만 요청하고 리디렉션도 매번 검증. 요청 간 기본 1초 간격(Instagram은 2초). 허용 호스트가 `.`으로 시작하면 그 도메인의 하위 호스트를 허용.
+- HTTPS 출처·CDN 허용 호스트만 요청하고 리디렉션도 매번 검증. 요청 간 기본 1초 간격(Instagram은 아래 절). 허용 호스트가 `.`으로 시작하면 그 도메인의 하위 호스트를 허용.
 - 응답·이미지 최대 10 MiB, 이미지 최대 4천만 픽셀. 넘으면 영구 실패. Pillow로 JPEG·PNG·WebP·GIF 파일을 검증하고 원래 바이트를 보존. 형식 변환은 하지 않음.
 
 ## Instagram
@@ -59,7 +59,7 @@
 
 - 로그인 없이 공개 프로필과 게시물 페이지만 요청. 로그인·인증·차단을 우회하지 않음.
 - 페이지는 headless Chromium(Playwright)으로 받음. 일반 HTTP 요청에는 게시물 목록과 내장 JSON이 없는 빈 화면이 옴(2026-12-15 로컬·k3s 노드 IP 실측). 문서 요청만 보내고 스크립트·XHR·이미지 같은 하위 요청은 막아 페이지당 Instagram 요청을 1건으로 유지. 목록과 게시물 데이터는 응답 HTML에 이미 들어 있음.
-- 요청 간격은 2초에 0~1초 균등 jitter. 이미지는 CDN(`*.cdninstagram.com`, `*.fbcdn.net`)에서 웹 게시판과 같은 HTTP 경로로 받음.
+- Instagram 문서 요청 전마다 2초~60초 사이 균등 무작위로 쉼(최대 1분). 게시물 12건이면 실행당 평균 약 7분. 이미지는 CDN(`*.cdninstagram.com`, `*.fbcdn.net`)에서 웹 게시판과 같은 HTTP 경로로 받음.
 - 목록은 익명 프로필 첫 화면의 최근 게시물 12개뿐이라 페이지가 하나. 첫 실행도 12개까지만 수집하며 그 이전 게시물은 받지 않음.
 - 고정 게시물이 목록 앞에 오지만 익명 응답에는 고정 표시가 없음. 따라서 아는 ID에서 멈추지 않고 12개 중 인덱스에 없는 게시물을 모두 처리함.
 - 게시물 ID(external_id)는 shortcode. 작성자가 등록 계정인 게시물만 수집하고, 다른 계정이 올리고 공동 작성자로 등록 계정을 넣은 게시물은 제외.
@@ -93,9 +93,9 @@
 - `src/neki_workflow/flows/events/collect/photoism.py:13` `def photoism_events(`
 - `src/neki_workflow/flows/events/collect/photogray.py:13` `def photogray_events(`
 - `src/neki_workflow/flows/events/collect/dontlxxkup.py:13` `def dontlxxkup_events(`
-- `src/neki_workflow/flows/events/common/instagram.py:33` `def fetch_document(`
-- `src/neki_workflow/flows/events/common/instagram.py:92` `def parse_profile(`
-- `src/neki_workflow/flows/events/common/instagram.py:111` `def read_post(`
+- `src/neki_workflow/flows/events/common/instagram.py:34` `def fetch_document(`
+- `src/neki_workflow/flows/events/common/instagram.py:94` `def parse_profile(`
+- `src/neki_workflow/flows/events/common/instagram.py:113` `def read_post(`
 - `src/neki_workflow/flows/events/common/web.py:202` `def collect_posts(`
 - `src/neki_workflow/flows/events/common/web.py:157` `def collect_post(`
 - `src/neki_workflow/flows/events/common/storage.py:25` `def put_object(`

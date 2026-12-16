@@ -27,13 +27,15 @@ HOSTS = ("www.instagram.com",)
 IMAGE_HOSTS = (".cdninstagram.com", ".fbcdn.net")
 BLOCKED_PATHS = ("/accounts/login", "/challenge", "/checkpoint")
 VIDEO = 2
+MAX_DELAY_SECONDS = 60
 
 
 @task(retries=3, retry_delay_seconds=[2, 5, 10], retry_condition_fn=retry_request)
 def fetch_document(url: str, *, hosts: tuple[str, ...], delay_seconds: float) -> str:
     """응답 HTML 원본을 돌려준다. 렌더링 후 DOM이 아니라 서버가 보낸 문서 그대로다."""
     checked_url(url, hosts)
-    time.sleep(delay_seconds + random.uniform(0, 1))
+    # 일정한 주기로 보이지 않도록 매 요청 전 delay_seconds~1분 사이에서 무작위로 쉰다.
+    time.sleep(random.uniform(delay_seconds, max(delay_seconds, MAX_DELAY_SECONDS)))
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch()
