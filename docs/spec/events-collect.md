@@ -5,8 +5,8 @@
 
 ## 범위
 
-- 포토시그니처 frame 게시판과 하루필름 공지(`/notices`)의 목록·상세·이미지 수집. 하루필름은 2026-11 사이트 개편으로 기존 301 게시판이 없어져 공지 목록으로 옮겼고, 게시물 ID 체계가 달라 source_key를 `harufilm-notices`로 새로 둠.
-- 인생네컷·포토이즘·포토그레이·돈룩업은 공식 Instagram 계정의 게시물·이미지 수집. 규칙은 아래 Instagram 절.
+- 포토시그니처 frame 게시판의 목록·상세·이미지 수집. 하루필름은 2026-12 소식을 Instagram으로 옮겨 공지 게시판(`harufilm-notices`) 수집을 그만둠. 이미 저장한 `harufilm-notices` 원문은 그대로 둠.
+- 인생네컷·포토이즘·포토그레이·돈룩업·하루필름은 공식 Instagram 계정의 게시물·이미지 수집. 규칙은 아래 Instagram 절.
 - 브랜드별 파일은 `flows/events/collect/<브랜드>.py`. 공통 HTTP·이미지·저장은 events 내부에서 공유.
 - 브랜드는 실행 인자로 받지 않음. 출처 모듈이 `Platform` 값(`tb_brand.code`)을 상수로 두고 원문 `brand_code`에 기록. 운영 `brand_id` 변환은 DB에 반영하는 enrich 책임.
 - 수집 일정은 첫 전체 수집 계획과 함께 정하므로 deployment에 cron을 두지 않음.
@@ -26,7 +26,7 @@
 ## 신규 수집과 재수집
 
 - 신규 수집 : 목록을 최신순으로 페이지 제한 없이 읽다가 인덱스에 있는 ID를 만나면 멈춤. 상태가 완료든 실패든 미완료든 멈춤. 그 ID 뒤의 게시물과 다음 페이지는 요청하지 않음. 빈 페이지나 새 ID 없는 페이지(같은 목록 반복)에서도 멈춤. 첫 페이지가 비면 실패.
-- 고정 게시물은 멈춤 판단에서 제외함. 포토시그니처·하루필름 목록에는 고정 게시물이 없음(2026-12-02 확인). Instagram은 목록이 한 페이지라 멈추지 않고 인덱스에 없는 ID를 모두 처리함.
+- 고정 게시물은 멈춤 판단에서 제외함. 포토시그니처 목록에는 고정 게시물이 없음(2026-12-02 확인). Instagram은 목록이 한 페이지라 멈추지 않고 인덱스에 없는 ID를 모두 처리함.
 - 인덱스가 비어 있으면(첫 실행) 게시판 끝까지 읽음. 포토시그니처는 2026-11-29 기준 589건, 목록 약 50페이지.
 - 인덱스에 없는 ID만 `post.json`을 조회. 유효한 완료 원문이 있으면 외부 요청 없이 완료로 복구.
 - 재수집 : 인덱스의 미완료 게시물은 목록을 거치지 않고 `listing.json`의 상세 URL로 다시 수집. 처음 미완료로 기록한 지 7일이 지나면 요청 없이 실패로 바꿈. `listing.json`이 없으면 실패로 기록.
@@ -40,7 +40,7 @@
   observed_at, raw_content, title, body, published_at_raw, frame_period_raw,
   image_list_complete, images. 미제공 정보는 null, 게시일 미상도 수집.
 - raw_content에는 목록 페이지(listing)와 상세 페이지(detail)의 응답 HTML 전체를 가공 없이 보존(schema_version 2). 선택자가 깨져도 저장본으로 다시 파싱하기 위함. 같은 목록 페이지에서 나온 게시물은 같은 listing을 가짐. 요청 쿠키·응답 헤더는 저장하지 않음.
-- 기간 문자열은 원문 그대로 보존. 하루필름 이미지 OCR, 연도 보완, 프레임 기간 판정은 enrich 책임.
+- 기간 문자열은 원문 그대로 보존. 이미지 OCR, 연도 보완, 프레임 기간 판정은 enrich 책임.
 - 이미지 순서는 원문 순서 유지. URL을 발견했으나 다운로드 실패 시 해당 순서·URL을 남기고 파일 정보는 null.
 - 상세 본문을 찾지 못하면 image_list_complete=null. 본문을 확인했더라도 읽을 수 없는 이미지 주소가 있으면 false. 이미지 0장도 메타데이터 보존.
 - 목록에서 처음 발견한 원문은 상세 요청 전에 `listing.json`으로 한 번만 저장(이미 있으면 유지). 상세 이후 원문은 이미지 처리 전에 먼저 저장하고 처리 후 보완본 저장. 보완본이 생겨도 이전 산출물 유지.
@@ -56,6 +56,7 @@
 | 포토이즘 | `photoism.kr` | `photoism-instagram` |
 | 포토그레이 | `photogray_official` | `photogray-instagram` |
 | 돈룩업 | `dontlookup.official` | `dontlookup-instagram` |
+| 하루필름 | `haru.film_` | `harufilm-instagram` |
 
 - 로그인 없이 공개 프로필과 게시물 페이지만 요청. 로그인·인증·차단을 우회하지 않음.
 - 페이지는 headless Chromium(Playwright)으로 받음. 일반 HTTP 요청에는 게시물 목록과 내장 JSON이 없는 빈 화면이 옴(2026-12-15 로컬·k3s 노드 IP 실측). 문서 요청만 보내고 스크립트·XHR·이미지 같은 하위 요청은 막아 페이지당 Instagram 요청을 1건으로 유지. 목록과 게시물 데이터는 응답 HTML에 이미 들어 있음.
@@ -88,7 +89,7 @@
 ## 구현 위치
 
 - `src/neki_workflow/flows/events/collect/photosignature.py:49` `def photosignature_events(`
-- `src/neki_workflow/flows/events/collect/harufilm.py:44` `def harufilm_events(`
+- `src/neki_workflow/flows/events/collect/harufilm.py:16` `def harufilm_events(`
 - `src/neki_workflow/flows/events/collect/lifefourcuts.py:13` `def lifefourcuts_events(`
 - `src/neki_workflow/flows/events/collect/photoism.py:13` `def photoism_events(`
 - `src/neki_workflow/flows/events/collect/photogray.py:13` `def photogray_events(`

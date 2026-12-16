@@ -227,7 +227,7 @@ clean: ## 빌드 산출물과 캐시를 지운다
 photosignature-events: ## 포토시그니처 브랜드 소식 원문과 이미지를 S3에 저장한다
 	$(UV) run python -c "from neki_workflow.flows.events.collect.photosignature import photosignature_events; photosignature_events()"
 
-harufilm-events: ## 하루필름 브랜드 소식 원문과 이미지를 S3에 저장한다
+harufilm-events: ## 하루필름 Instagram 브랜드 소식 원문과 이미지를 S3에 저장한다
 	$(UV) run python -c "from neki_workflow.flows.events.collect.harufilm import harufilm_events; harufilm_events()"
 
 lifefourcuts-events: ## 인생네컷 Instagram 브랜드 소식 원문과 이미지를 S3에 저장한다

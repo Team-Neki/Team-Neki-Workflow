@@ -477,7 +477,7 @@ UI에서 꺼둔 스케줄이 배포할 때마다 되살아납니다. Airflow에�
 
 정책은 `docs/spec/events-collect.md`, 상위 설계는
 [Sprint HLD](https://sprint.suitestudy.com:4641/wiki/cmve1qomb005hka01j1l6xpm9)입니다.
-포토시그니처 프레임과 하루필름 공지, 인생네컷·포토이즘·포토그레이·돈룩업 공식 Instagram을
+포토시그니처 프레임과 인생네컷·포토이즘·포토그레이·돈룩업·하루필름 공식 Instagram을
 `flows/events/collect/`에서 수집합니다.
 OCR·기간 판정·운영 DB 반영은 후속 enrich의 책임입니다.
 
@@ -491,8 +491,7 @@ OCR·기간 판정·운영 DB 반영은 후속 enrich의 책임입니다.
 
 ```bash
 make photosignature-events
-make harufilm-events
-make photogray-events   # Instagram 출처도 같은 형식
+make harufilm-events    # Instagram 출처
 ```
 
 ### 로컬 S3 저장 (LocalStack)
