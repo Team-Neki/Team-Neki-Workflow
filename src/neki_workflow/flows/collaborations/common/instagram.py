@@ -18,8 +18,8 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 from prefect import task
 
-from neki_workflow.flows.events.common.post import CollectedImage, CollectedPost
-from neki_workflow.flows.events.common.web import (
+from neki_workflow.flows.collaborations.common.post import CollectedImage, CollectedPost
+from neki_workflow.flows.collaborations.common.web import (
     SourceUnavailable, checked_url, collect_posts, retry_request,
 )
 

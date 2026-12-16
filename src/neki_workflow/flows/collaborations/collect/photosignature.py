@@ -7,8 +7,8 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 from bs4 import BeautifulSoup
 from prefect import flow
 
-from neki_workflow.flows.events.common.post import CollectedPost
-from neki_workflow.flows.events.common.web import checked_url, collect_posts, read_detail
+from neki_workflow.flows.collaborations.common.post import CollectedPost
+from neki_workflow.flows.collaborations.common.web import checked_url, collect_posts, read_detail
 from neki_workflow.flows.stores.common.platform import Platform
 
 LIST_URL = "https://photosignature.co.kr/bbs/board.php?bo_table=frame"
@@ -45,8 +45,8 @@ def parse_posts(html: str, observed_at: str) -> list[CollectedPost]:
     return list(posts.values())
 
 
-@flow(name="photosignature-events", log_prints=True)
-def photosignature_events(
+@flow(name="photosignature-collaborations", log_prints=True)
+def photosignature_collaborations(
     max_posts: int | None = None, persist: bool = True, delay_seconds: float = 1.0,
 ) -> dict[str, int | dict[str, str]]:
     """새 게시물과 미완료 게시물을 수집한다. 날짜 판정은 enrich에 맡긴다.

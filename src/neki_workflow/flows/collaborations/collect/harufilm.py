@@ -5,15 +5,15 @@
 
 from prefect import flow
 
-from neki_workflow.flows.events.common.instagram import collect_account
+from neki_workflow.flows.collaborations.common.instagram import collect_account
 from neki_workflow.flows.stores.common.platform import Platform
 
 ACCOUNT = "haru.film_"
 SOURCE_KEY = "harufilm-instagram"
 
 
-@flow(name="harufilm-events", log_prints=True)
-def harufilm_events(
+@flow(name="harufilm-collaborations", log_prints=True)
+def harufilm_collaborations(
     max_posts: int | None = None, persist: bool = True, delay_seconds: float = 2.0,
 ) -> dict[str, int | dict[str, str]]:
     return collect_account(
