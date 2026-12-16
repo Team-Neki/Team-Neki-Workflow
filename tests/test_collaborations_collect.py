@@ -13,9 +13,9 @@ from bs4 import BeautifulSoup
 from botocore.exceptions import ClientError
 from PIL import Image
 
-from neki_workflow.flows.events.collect.photosignature import parse_posts as parse_signature
-from neki_workflow.flows.events.common import storage, web
-from neki_workflow.flows.events.common.post import CollectedImage, CollectedPost
+from neki_workflow.flows.collaborations.collect.photosignature import parse_posts as parse_signature
+from neki_workflow.flows.collaborations.common import storage, web
+from neki_workflow.flows.collaborations.common.post import CollectedImage, CollectedPost
 
 OBSERVED = "2026-10-19T03:00:00+00:00"
 SIGNATURE = '''<div id="bo_gall"><ul class="listBox"><li>
@@ -141,11 +141,11 @@ def test_image_validation_and_content_addressed_storage(monkeypatch):
     monkeypatch.setattr(storage.boto3, "Session", lambda: Mock(client=lambda _: Mock(put_object=put_object)))
     data = png()
     monkeypatch.setattr(web, "request", lambda *a, **k: data)
-    args = dict(prefix="events/raw/harufilm-notices/18", hosts=("cdn.imweb.me",), persist=True, delay_seconds=0)
+    args = dict(prefix="collaborations/raw/harufilm-notices/18", hosts=("cdn.imweb.me",), persist=True, delay_seconds=0)
     a = web.collect_image.fn(CollectedImage(0, "https://cdn.imweb.me/a.jpg"), **args)
     b = web.collect_image.fn(CollectedImage(2, "https://cdn.imweb.me/b.png"), **args)
     assert a.s3_key == b.s3_key and len(objects) == 1
-    assert a.s3_key == f"events/raw/harufilm-notices/18/images/{a.sha256}.png"
+    assert a.s3_key == f"collaborations/raw/harufilm-notices/18/images/{a.sha256}.png"
     assert a.content_type == "image/png" and a.byte_size == len(data)
     post = parse_harufilm(HARUFILM, OBSERVED)[0]
     post.images = [a, b]
@@ -194,7 +194,7 @@ def run_collect(monkeypatch, image_error=None):
     def collect_image(image, **kw):
         if image.image_order == 0:
             raise image_error or ValueError("bad file")
-        return CollectedImage(1, image.source_url, "events/images/hash.png", "hash", "image/png", 50)
+        return CollectedImage(1, image.source_url, "collaborations/images/hash.png", "hash", "image/png", 50)
     monkeypatch.setattr(web, "collect_image", collect_image)
     kwargs = dict(source_key="harufilm-notices", list_url="https://harufilm.com/notices", source_hosts=("harufilm.com",),
                   image_hosts=("harufilm.com",), parser=parse_harufilm, read=partial(web.read_detail, selector=".notice-content"),
@@ -216,7 +216,7 @@ def test_partial_failure_keeps_raw_and_records_incomplete(monkeypatch):
     post = snapshots[-1]
     assert [i.image_order for i in post.images] == [0, 1]
     assert post.images[0].s3_key is None
-    assert post.images[1].s3_key == "events/images/hash.png"
+    assert post.images[1].s3_key == "collaborations/images/hash.png"
 
 
 def test_permanent_image_failure_is_recorded(monkeypatch):
@@ -406,7 +406,7 @@ def test_preview_never_writes_s3(monkeypatch):
     monkeypatch.setattr(web, "put_object", write)
     image = web.collect_image.fn(
         CollectedImage(0, "https://cdn.imweb.me/a.jpg"),
-        prefix="events/raw/harufilm-notices/18", hosts=("cdn.imweb.me",), persist=False, delay_seconds=0,
+        prefix="collaborations/raw/harufilm-notices/18", hosts=("cdn.imweb.me",), persist=False, delay_seconds=0,
     )
     assert image.sha256 is not None and image.s3_key is None
     write.assert_not_called()
@@ -428,8 +428,8 @@ def test_completion_requires_all_images(monkeypatch):
     storage.complete_post.fn(post)
     write.assert_not_called()
     monkeypatch.setattr(storage.read_completed, "fn", lambda _: OBSERVED)
-    post.images[0].s3_key = "events/raw/harufilm-notices/18/images/hash.png"
+    post.images[0].s3_key = "collaborations/raw/harufilm-notices/18/images/hash.png"
     storage.complete_post.fn(post)
-    assert write.call_args.kwargs["key"] == "events/raw/harufilm-notices/18/post.json"
+    assert write.call_args.kwargs["key"] == "collaborations/raw/harufilm-notices/18/post.json"
 
 

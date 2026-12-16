@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from neki_workflow.flows.events.common import instagram, web
+from neki_workflow.flows.collaborations.common import instagram, web
 
 OBSERVED = "2026-12-15T00:00:00+00:00"
 ACCOUNT = "photogray_official"

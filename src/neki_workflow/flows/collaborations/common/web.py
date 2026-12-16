@@ -15,8 +15,8 @@ from bs4 import BeautifulSoup
 from PIL import Image
 from prefect import get_run_logger, task
 
-from neki_workflow.flows.events.common.post import CollectedImage, CollectedPost
-from neki_workflow.flows.events.common.storage import (
+from neki_workflow.flows.collaborations.common.post import CollectedImage, CollectedPost
+from neki_workflow.flows.collaborations.common.storage import (
     bucket, complete_post, merge_index, post_prefix, put_listing, put_object, put_post, read_completed, read_index,
     read_listing, utc_string,
 )

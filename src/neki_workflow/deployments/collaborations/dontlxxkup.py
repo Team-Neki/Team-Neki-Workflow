@@ -2,8 +2,8 @@
 
 from prefect.deployments.runner import RunnerDeployment
 
-from neki_workflow.flows.events.collect.photosignature import photosignature_events
+from neki_workflow.flows.collaborations.collect.dontlxxkup import dontlxxkup_collaborations
 
 
 def build() -> RunnerDeployment:
-    return photosignature_events.to_deployment(name="photosignature-events")
+    return dontlxxkup_collaborations.to_deployment(name="dontlxxkup-collaborations")

@@ -7,7 +7,7 @@
 
 - 포토시그니처 frame 게시판의 목록·상세·이미지 수집. 하루필름은 2026-12 소식을 Instagram으로 옮겨 공지 게시판(`harufilm-notices`) 수집을 그만둠. 이미 저장한 `harufilm-notices` 원문은 그대로 둠.
 - 인생네컷·포토이즘·포토그레이·돈룩업·하루필름은 공식 Instagram 계정의 게시물·이미지 수집. 규칙은 아래 Instagram 절.
-- 브랜드별 파일은 `flows/events/collect/<브랜드>.py`. 공통 HTTP·이미지·저장은 events 내부에서 공유.
+- 브랜드별 파일은 `flows/collaborations/collect/<브랜드>.py`. 공통 HTTP·이미지·저장은 collaborations 내부에서 공유.
 - 브랜드는 실행 인자로 받지 않음. 출처 모듈이 `Platform` 값(`tb_brand.code`)을 상수로 두고 원문 `brand_code`에 기록. 운영 `brand_id` 변환은 DB에 반영하는 enrich 책임.
 - 수집 일정은 첫 전체 수집 계획과 함께 정하므로 deployment에 cron을 두지 않음.
 - `max_posts` 지정 시 새 게시물을 목록 앞쪽 일부만 실행(로컬 검증용). 기본값은 제한 없음. 목록 미발견을 삭제로 해석하지 않음.
@@ -72,8 +72,8 @@
 
 ## S3와 실패
 
-- 기존 S3_BUCKET 및 boto3 기본 자격증명 사용. 지점 CSV/manifest와 별개인 events prefix 사용.
-- 게시물 경로: `events/raw/<source_key>/<external_id>/`. 이미지: `images/<SHA-256>.<확장자>` (검증된 실제 포맷 기준 jpg/png/webp/gif). 목록 원문: `listing.json`, 단계별 원문: `<JSON SHA-256>.json`, 완료 원문: `post.json`.
+- 기존 S3_BUCKET 및 boto3 기본 자격증명 사용. 지점 CSV/manifest와 별개인 collaborations prefix 사용.
+- 게시물 경로: `collaborations/raw/<source_key>/<external_id>/`. 이미지: `images/<SHA-256>.<확장자>` (검증된 실제 포맷 기준 jpg/png/webp/gif). 목록 원문: `listing.json`, 단계별 원문: `<JSON SHA-256>.json`, 완료 원문: `post.json`.
 - 제목 변경에 따른 경로 변경을 피하기 위해 S3 폴더명은 ID만 사용. 같은 이미지는 게시물 내에서 재사용하며 게시물 간에는 별도 저장.
 - 원문·이미지는 조건부 생성으로 같은 키를 덮어쓰지 않음. 동시 실행·S3 버전 관리에서도 동일 이미지의 중복 버전 생성 방지.
 - metadata의 observed_at은 실제 원문 관측 시각. 재실행 관측은 새 이력, 동일 task 재시도는 같은 파일 재사용.
@@ -88,19 +88,19 @@
 
 ## 구현 위치
 
-- `src/neki_workflow/flows/events/collect/photosignature.py:49` `def photosignature_events(`
-- `src/neki_workflow/flows/events/collect/harufilm.py:16` `def harufilm_events(`
-- `src/neki_workflow/flows/events/collect/lifefourcuts.py:13` `def lifefourcuts_events(`
-- `src/neki_workflow/flows/events/collect/photoism.py:13` `def photoism_events(`
-- `src/neki_workflow/flows/events/collect/photogray.py:13` `def photogray_events(`
-- `src/neki_workflow/flows/events/collect/dontlxxkup.py:13` `def dontlxxkup_events(`
-- `src/neki_workflow/flows/events/common/instagram.py:34` `def fetch_document(`
-- `src/neki_workflow/flows/events/common/instagram.py:94` `def parse_profile(`
-- `src/neki_workflow/flows/events/common/instagram.py:113` `def read_post(`
-- `src/neki_workflow/flows/events/common/web.py:202` `def collect_posts(`
-- `src/neki_workflow/flows/events/common/web.py:157` `def collect_post(`
-- `src/neki_workflow/flows/events/common/storage.py:25` `def put_object(`
-- `src/neki_workflow/flows/events/common/storage.py:49` `def put_listing(`
-- `src/neki_workflow/flows/events/common/storage.py:102` `def read_listing(`
-- `src/neki_workflow/flows/events/common/storage.py:143` `def merge_index(`
-- `src/neki_workflow/flows/events/common/post.py:17` `class CollectedPost:`
+- `src/neki_workflow/flows/collaborations/collect/photosignature.py:49` `def photosignature_collaborations(`
+- `src/neki_workflow/flows/collaborations/collect/harufilm.py:16` `def harufilm_collaborations(`
+- `src/neki_workflow/flows/collaborations/collect/lifefourcuts.py:13` `def lifefourcuts_collaborations(`
+- `src/neki_workflow/flows/collaborations/collect/photoism.py:13` `def photoism_collaborations(`
+- `src/neki_workflow/flows/collaborations/collect/photogray.py:13` `def photogray_collaborations(`
+- `src/neki_workflow/flows/collaborations/collect/dontlxxkup.py:13` `def dontlxxkup_collaborations(`
+- `src/neki_workflow/flows/collaborations/common/instagram.py:34` `def fetch_document(`
+- `src/neki_workflow/flows/collaborations/common/instagram.py:94` `def parse_profile(`
+- `src/neki_workflow/flows/collaborations/common/instagram.py:113` `def read_post(`
+- `src/neki_workflow/flows/collaborations/common/web.py:202` `def collect_posts(`
+- `src/neki_workflow/flows/collaborations/common/web.py:157` `def collect_post(`
+- `src/neki_workflow/flows/collaborations/common/storage.py:25` `def put_object(`
+- `src/neki_workflow/flows/collaborations/common/storage.py:49` `def put_listing(`
+- `src/neki_workflow/flows/collaborations/common/storage.py:102` `def read_listing(`
+- `src/neki_workflow/flows/collaborations/common/storage.py:143` `def merge_index(`
+- `src/neki_workflow/flows/collaborations/common/post.py:17` `class CollectedPost:`

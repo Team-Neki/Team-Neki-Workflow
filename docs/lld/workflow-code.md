@@ -26,7 +26,7 @@ src/neki_workflow/
       enrich/              법정동 보강
       sync/                지점 마스터 동기화
       common/              지점 스키마·S3 적재·manifest·수집 공통 코드
-    events/
+    collaborations/
       collect/             브랜드 소식: 웹 게시판(photosignature), Instagram(lifefourcuts, photoism, photogray, dontlxxkup, harufilm)
       common/              원문 스키마·HTTP·이미지 검증·S3 저장, instagram.py(브라우저 수집)
     search_index/          서버 색인 Job 실행

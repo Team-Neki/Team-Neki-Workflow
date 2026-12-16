@@ -6,7 +6,7 @@
 
 - 관련 티켓: BACKEND-258, BACKEND-316(미완료 상태·아는 ID에서 목록 중단)
 - 상위 설계: [브랜드 소식 HLD](https://sprint.suitestudy.com:4641/wiki/cmve1qomb005hka01j1l6xpm9)
-- 현재 구현 계약: [브랜드 소식 수집 spec](../spec/events-collect.md)
+- 현재 구현 계약: [브랜드 소식 수집 spec](../spec/collaborations-collect.md)
 - 문서 상태: **구현 반영**. CSV 인덱스로 선별하고 미등록 ID만 `post.json`에서 복구한다. BACKEND-316에서 HLD 기준으로 미완료 상태와 목록 중단 규칙을 더했다. 실행 계약의 정본은 spec이며, 이 문서는 저장·갱신·복구 설계를 설명한다.
 
 수집한 게시물은 원칙적으로 변경되지 않는다는 전제다. 완료된 게시물의 상세·이미지는 재요청하지 않으며 원문 수정·삭제를 자동 감지하지 않는다. 이 문서는 collect의 완료 판정과 복구만 다룬다. 완료 목록에 없다는 이유로 enrich나 사용자 공개를 차단하지 않는다. 확보한 이미지의 우선 공개와 누락분 재처리는 기존 정책을 유지한다.
@@ -14,7 +14,7 @@
 ## 2. 저장 구조와 식별자
 
 ```text
-events/raw/<source_key>/
+collaborations/raw/<source_key>/
   collected.csv
   <external_id>/
     listing.json
@@ -166,11 +166,11 @@ Retention이나 수동 삭제 시 원문·이미지·완료 기록의 관계를 
 
 | 대상 | 구현 역할 |
 |---|---|
-| `events/common/storage.py` | CSV 읽기·검증과 조건부 병합 task 추가. 완료 원문 조회에서 복구용 완료 정보 제공 |
-| `events/common/web.py` | 배치 시작 시 인덱스 로딩. ID 선별 후 완료 원문 복구 또는 신규 수집. 배치 종료 시 병합 호출 |
+| `collaborations/common/storage.py` | CSV 읽기·검증과 조건부 병합 task 추가. 완료 원문 조회에서 복구용 완료 정보 제공 |
+| `collaborations/common/web.py` | 배치 시작 시 인덱스 로딩. ID 선별 후 완료 원문 복구 또는 신규 수집. 배치 종료 시 병합 호출 |
 | 브랜드별 collect flow | 기존 파서와 수집 범위 유지. 공통 collect 변경 적용 |
 | flow 반환값 | 새 게시물·재수집·신규 완료·복구·미완료·실패 건수와 ID별 사유 |
-| `tests/test_events_collect.py` | 완료 ID 생략, 복구, CSV 충돌 및 중간 실패 검증 추가 |
+| `tests/test_collaborations_collect.py` | 완료 ID 생략, 복구, CSV 충돌 및 중간 실패 검증 추가 |
 | spec·README | 구현과 같은 변경에서 실행·저장 계약 갱신 |
 
 추가 DB나 별도 서비스는 도입하지 않는다. 기존 S3 클라이언트와 표준 CSV 기능을 사용한다. flow 반환값을 바꿀 때 호출 스크립트와 테스트를 함께 갱신한다.
