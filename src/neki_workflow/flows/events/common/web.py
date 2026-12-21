@@ -128,6 +128,8 @@ def read_detail(post: CollectedPost, html: str, *, selector: str) -> None:
     soup = BeautifulSoup(html, "html.parser")
     content = soup.select_one(selector)
     if content is None:
+        # detail은 상세를 확인한 원문 표시라 비워 두고, 파서를 고친 뒤 다시 파싱할 응답만 따로 남긴다.
+        post.raw_content["detail_unparsed"] = html
         raise ValueError("상세 본문을 찾지 못했습니다. 페이지 구조를 확인하세요.")
     # 선택자가 깨져도 다시 파싱할 수 있게 응답 HTML 전체를 가공 없이 남긴다.
     post.raw_content["detail"] = html
@@ -203,6 +205,8 @@ def collect_posts(
             logger.warning("%s 상세 수집 실패: %s", post.external_id, error)
             summary["incomplete"] += 1
             reasons[post.external_id] = f"상세 수집 실패: {error}"
+            if persist and "detail_unparsed" in post.raw_content:
+                put_post(post)
             continue
         if persist:
             put_post(post)

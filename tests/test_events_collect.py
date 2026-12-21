@@ -212,6 +212,9 @@ def test_all_details_failed_is_visible(monkeypatch):
         web.collect_posts(**kwargs)
     assert snapshots[0].raw_content["listing"]
     assert snapshots[0].image_list_complete is None
+    # 선택자가 깨진 상세 응답도 detail을 채우지 않고 따로 남긴다.
+    assert snapshots[-1].raw_content["detail"] is None
+    assert snapshots[-1].raw_content["detail_unparsed"] == "<html>changed</html>"
 
 
 def test_preview_never_writes_s3(monkeypatch):
