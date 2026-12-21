@@ -13,8 +13,10 @@ OBSERVED = "2026-12-15T00:00:00+00:00"
 ACCOUNT = "photogray_official"
 
 
-def node(code, media_type=1, user=ACCOUNT, text="첫 줄\n둘째 줄", **extra):
-    return {"code": code, "media_type": media_type, "user": {"username": user}, "caption": {"text": text}, **extra}
+def node(code, media_type=1, user=ACCOUNT, text="첫 줄\n둘째 줄", hours=0, **extra):
+    """hours는 업로드 시각. pk 상위 비트에 ms로 들어간다."""
+    pk = str(int(hours * 3_600_000) << 23)
+    return {"code": code, "pk": pk, "media_type": media_type, "user": {"username": user}, "caption": {"text": text}, **extra}
 
 
 def html(*nodes):
@@ -43,6 +45,24 @@ def test_profile_keeps_own_photos_in_order():
     assert post.raw_content == {"listing": page, "detail": None}
     assert parse(html(node("x", text=None)))[0].title is None
     assert parse("<html>login</html>") == []
+
+
+def codes(*nodes):
+    return [p.external_id for p in parse(html(*nodes))]
+
+
+def test_leading_posts_older_than_later_posts_are_pinned():
+    day = 24
+    # 하루필름처럼 고정이 3개를 넘어도 앞쪽에서 시간순을 벗어난 게시물은 모두 고정이다.
+    assert codes(node("PIN1", hours=10 * day), node("PIN2", hours=19 * day), node("NEW", hours=80 * day),
+                 node("OLDER", hours=75 * day)) == ["NEW", "OLDER"]
+    # 예약 게시물로 업로드 순서가 3일 안에서 뒤집힌 일반 게시물은 남긴다.
+    assert codes(node("A", hours=50 * day), node("B", hours=52 * day), node("C", hours=49 * day)) == ["A", "B", "C"]
+    # 게시물마다 판정한다. 최근 고정 게시물이 앞에 있어도 그 뒤의 오래된 고정 게시물을 거른다.
+    assert codes(node("RECENTPIN", hours=79 * day), node("OLDPIN", hours=10 * day), node("NEW", hours=80 * day),
+                 node("OLDER", hours=75 * day)) == ["RECENTPIN", "NEW", "OLDER"]
+    # 다른 계정 게시물은 기준이 되지 않고, 뒤에 등록 계정 게시물이 없으면 고정으로 보지 않는다.
+    assert codes(node("ONLY", hours=1), node("COLLAB", user="popcon", hours=90 * day)) == ["ONLY"]
 
 
 def detail(**extra):

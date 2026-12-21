@@ -28,6 +28,7 @@ IMAGE_HOSTS = (".cdninstagram.com", ".fbcdn.net")
 BLOCKED_PATHS = ("/accounts/login", "/challenge", "/checkpoint")
 VIDEO = 2
 MAX_DELAY_SECONDS = 60
+PIN_MARGIN_MS = 3 * 24 * 60 * 60 * 1000
 
 
 @task(retries=3, retry_delay_seconds=[2, 5, 10], retry_condition_fn=retry_request)
@@ -91,14 +92,39 @@ def caption(node: dict) -> str | None:
     return (node.get("caption") or {}).get("text") or None
 
 
+def uploaded_ms(node: dict) -> int:
+    """media ID(pk) 상위 비트는 업로드 시각(ms)이다. 비교에만 쓰므로 기준 시점은 더하지 않는다."""
+    return int(node["pk"]) >> 23
+
+
+def pinned(nodes: list[dict], account: str) -> set[str]:
+    """고정 게시물은 표시 없이 목록 앞에 모인다. 뒤의 등록 계정 게시물보다 3일 넘게 오래된 게시물을 고정으로 본다.
+
+    게시물마다 따로 판정하므로 최근 고정 게시물이 앞에 있어도 그 뒤의 오래된 고정 게시물을 거른다.
+    3일 여유는 예약 게시물의 업로드·게시 시각 차이 때문이다. 그보다 최근인 고정 게시물은 걸러지지 않고,
+    3일 넘게 미리 예약한 게시물은 고정으로 잘못 볼 수 있어 건너뛴 ID를 로그에 남긴다.
+    """
+    return {
+        node["code"] for i, node in enumerate(nodes)
+        if any(author(n) == account and uploaded_ms(n) - PIN_MARGIN_MS > uploaded_ms(node) for n in nodes[i + 1:])
+    }
+
+
 def parse_profile(
     html: str, observed_at: str, *, account: str, brand_code: str, source_key: str
 ) -> list[CollectedPost]:
-    """프로필 첫 화면의 게시물. 다른 계정이 올린 공동 게시물과 동영상은 제외한다."""
-    posts: dict[str, CollectedPost] = {}
+    """프로필 첫 화면의 게시물. 고정 게시물, 다른 계정이 올린 공동 게시물과 동영상은 제외한다."""
+    first: dict[str, dict] = {}
     for node in media(html):
+        first.setdefault(node["code"], node)
+    nodes = list(first.values())
+    skipped = pinned(nodes, account)
+    if skipped:
+        print(f"고정 게시물로 보고 건너뜀: {sorted(skipped)}")
+    posts: dict[str, CollectedPost] = {}
+    for node in nodes:
         code = node["code"]
-        if author(node) != account or node["media_type"] == VIDEO or code in posts:
+        if author(node) != account or node["media_type"] == VIDEO or code in skipped:
             continue
         text = caption(node)
         posts[code] = CollectedPost(

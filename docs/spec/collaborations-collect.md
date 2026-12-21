@@ -26,7 +26,7 @@
 ## 신규 수집과 재수집
 
 - 신규 수집 : 목록을 최신순으로 페이지 제한 없이 읽다가 인덱스에 있는 ID를 만나면 멈춤. 상태가 완료든 실패든 미완료든 멈춤. 그 ID 뒤의 게시물과 다음 페이지는 요청하지 않음. 빈 페이지나 새 ID 없는 페이지(같은 목록 반복)에서도 멈춤. 첫 페이지가 비면 실패.
-- 고정 게시물은 멈춤 판단에서 제외함. 포토시그니처 목록에는 고정 게시물이 없음(2026-12-02 확인). Instagram은 목록이 한 페이지라 멈추지 않고 인덱스에 없는 ID를 모두 처리함.
+- 고정 게시물은 멈춤 판단에서 제외함. 포토시그니처 목록에는 고정 게시물이 없음(2026-12-02 확인). Instagram은 고정 게시물을 수집에서 빼고, 목록이 한 페이지라 멈추지 않고 인덱스에 없는 ID를 모두 처리함.
 - 인덱스가 비어 있으면(첫 실행) 게시판 끝까지 읽음. 포토시그니처는 2026-11-29 기준 589건, 목록 약 50페이지.
 - 인덱스에 없는 ID만 `post.json`을 조회. 유효한 완료 원문이 있으면 외부 요청 없이 완료로 복구.
 - 재수집 : 인덱스의 미완료 게시물은 목록을 거치지 않고 `listing.json`의 상세 URL로 다시 수집. 처음 미완료로 기록한 지 7일이 지나면 요청 없이 실패로 바꿈. `listing.json`이 없으면 실패로 기록.
@@ -62,7 +62,8 @@
 - 페이지는 headless Chromium(Playwright)으로 받음. 일반 HTTP 요청에는 게시물 목록과 내장 JSON이 없는 빈 화면이 옴(2026-12-15 로컬·k3s 노드 IP 실측). 문서 요청만 보내고 스크립트·XHR·이미지 같은 하위 요청은 막아 페이지당 Instagram 요청을 1건으로 유지. 목록과 게시물 데이터는 응답 HTML에 이미 들어 있음.
 - Instagram 문서 요청 전마다 2초~60초 사이 균등 무작위로 쉼(최대 1분). 게시물 12건이면 실행당 평균 약 7분. 이미지는 CDN(`*.cdninstagram.com`, `*.fbcdn.net`)에서 웹 게시판과 같은 HTTP 경로로 받음.
 - 목록은 익명 프로필 첫 화면의 최근 게시물 12개뿐이라 페이지가 하나. 첫 실행도 12개까지만 수집하며 그 이전 게시물은 받지 않음.
-- 고정 게시물이 목록 앞에 오지만 익명 응답에는 고정 표시가 없음. 따라서 아는 ID에서 멈추지 않고 12개 중 인덱스에 없는 게시물을 모두 처리함.
+- 고정 게시물은 수집하지 않음. 고정 게시물은 목록 앞에 모이지만 익명 응답에는 고정 표시가 없음(`is_pinned`는 프로필 링크 필드). 일반 게시물은 게시 시각 내림차순이고, 목록 노드의 `pk`(media ID) 상위 비트가 업로드 시각임. 게시물마다, 목록에서 뒤에 오는 등록 계정 게시물 중 업로드 시각이 3일 넘게 더 새로운 것이 있으면 고정으로 봄. 앞 게시물의 판정과 무관하게 따로 판정하므로 최근 고정 게시물 뒤의 오래된 고정 게시물도 거름. 고정 개수는 가정하지 않음(2026-12-17 하루필름 6개). 3일 여유는 예약 게시물의 업로드·게시 시각 차이(일반 게시물 간 역전 실측 최대 약 1일) 때문임. 일반 게시물보다 3일 이내로만 오래된 고정 게시물은 걸러지지 않고, 3일 넘게 미리 예약한 게시물은 고정으로 잘못 볼 수 있음. 판정 자체는 받은 목록 HTML 안에서 하므로 추가 요청이 없음. 고정으로 본 ID는 flow 로그에 남김.
+- 고정으로 본 게시물은 인덱스에 기록하지 않음. 아는 ID에서 멈추지 않고 나머지 중 인덱스에 없는 게시물을 모두 처리함.
 - 게시물 ID(external_id)는 shortcode. 작성자가 등록 계정인 게시물만 수집하고, 다른 계정이 올리고 공동 작성자로 등록 계정을 넣은 게시물은 제외.
 - 동영상 게시물(`media_type` 2)은 목록에서 제외. 여러 장 게시물 안의 동영상 항목은 건너뛰고 이미지 항목만 원문 순서로 수집.
 - title은 캡션 첫 줄, body는 캡션 전체, published_at_raw는 게시물 JSON의 `taken_at`(Unix 초) 문자열. source_type은 `instagram`.
@@ -83,7 +84,7 @@
 
 ## 검증
 
-`make check`: 출처별 파싱, 아는 ID에서 목록 중단, 한 페이지 목록의 아는 ID 건너뛰기, Instagram 차단·로그인 판정, 미완료 기록·재수집·기한 초과, 부분 실패, 차단 중단, 실제 파일 검증, S3 중복 생성 방지와 deployment entrypoint 확인.
+`make check`: 출처별 파싱, 아는 ID에서 목록 중단, 한 페이지 목록의 아는 ID 건너뛰기, Instagram 고정 게시물 제외·차단·로그인 판정, 미완료 기록·재수집·기한 초과, 부분 실패, 차단 중단, 실제 파일 검증, S3 중복 생성 방지와 deployment entrypoint 확인.
 실제 사이트 확인은 max_posts=1/persist=False로 제한. 운영 S3·DB 쓰기 없이 수행.
 
 ## 구현 위치
@@ -94,9 +95,10 @@
 - `src/neki_workflow/flows/collaborations/collect/photoism.py:13` `def photoism_collaborations(`
 - `src/neki_workflow/flows/collaborations/collect/photogray.py:13` `def photogray_collaborations(`
 - `src/neki_workflow/flows/collaborations/collect/dontlxxkup.py:13` `def dontlxxkup_collaborations(`
-- `src/neki_workflow/flows/collaborations/common/instagram.py:34` `def fetch_document(`
-- `src/neki_workflow/flows/collaborations/common/instagram.py:94` `def parse_profile(`
-- `src/neki_workflow/flows/collaborations/common/instagram.py:113` `def read_post(`
+- `src/neki_workflow/flows/collaborations/common/instagram.py:35` `def fetch_document(`
+- `src/neki_workflow/flows/collaborations/common/instagram.py:100` `def pinned(`
+- `src/neki_workflow/flows/collaborations/common/instagram.py:113` `def parse_profile(`
+- `src/neki_workflow/flows/collaborations/common/instagram.py:139` `def read_post(`
 - `src/neki_workflow/flows/collaborations/common/web.py:202` `def collect_posts(`
 - `src/neki_workflow/flows/collaborations/common/web.py:157` `def collect_post(`
 - `src/neki_workflow/flows/collaborations/common/storage.py:25` `def put_object(`
