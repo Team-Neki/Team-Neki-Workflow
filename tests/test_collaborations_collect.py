@@ -157,6 +157,17 @@ def test_image_validation_and_content_addressed_storage(monkeypatch):
     assert len(objects) == 2
 
 
+def test_http_image_on_allowed_host_is_requested_over_https(monkeypatch):
+    requested = []
+    monkeypatch.setattr(web, "request", lambda url, **k: requested.append(url) or png())
+    args = dict(prefix="p", hosts=("photosignature.co.kr",), persist=False, delay_seconds=0)
+    image = web.collect_image.fn(CollectedImage(0, "http://photosignature.co.kr/data/editor/a.jpg"), **args)
+    assert requested == ["https://photosignature.co.kr/data/editor/a.jpg"]
+    assert image.source_url == "http://photosignature.co.kr/data/editor/a.jpg"
+    # 허용 호스트가 아니면 바꾸지 않고 기존처럼 거부한다.
+    assert web.https_image_url("http://evil.example/a.jpg", ("photosignature.co.kr",)) == "http://evil.example/a.jpg"
+
+
 def test_s3_errors_are_not_treated_as_duplicates(monkeypatch):
     monkeypatch.setenv("S3_BUCKET", "test")
     client = Mock()

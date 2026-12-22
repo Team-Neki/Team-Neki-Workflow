@@ -117,11 +117,19 @@ def validate_image(data: bytes) -> str:
     return content_type
 
 
+def https_image_url(url: str, hosts: tuple[str, ...]) -> str:
+    """본문에 http로 적힌 허용 호스트 이미지는 https로 받는다(포토시그니처 2024~2025 게시물). 원문 주소는 바꾸지 않는다."""
+    parsed = urlsplit(url)
+    if parsed.scheme == "http" and allowed_host(parsed.hostname, hosts):
+        return parsed._replace(scheme="https").geturl()
+    return url
+
+
 @task(retries=3, retry_delay_seconds=[2, 5, 10], retry_condition_fn=retry_request)
 def collect_image(
     image: CollectedImage, *, prefix: str, hosts: tuple[str, ...], persist: bool, delay_seconds: float
 ) -> CollectedImage:
-    data = request(image.source_url, hosts=hosts, delay_seconds=delay_seconds)
+    data = request(https_image_url(image.source_url, hosts), hosts=hosts, delay_seconds=delay_seconds)
     try:
         content_type = validate_image(data)
     except (OSError, SyntaxError, Image.DecompressionBombError, Image.DecompressionBombWarning) as error:

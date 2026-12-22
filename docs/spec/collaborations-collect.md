@@ -21,7 +21,7 @@
 - `complete`·`failed`는 바뀌지 않음. `incomplete`만 `complete`·`failed`로 바뀜. 다시 미완료면 처음 시각을 유지.
 - 배치 시작 시 CSV를 한 번 읽어 메모리에 유지. NoSuchKey만 빈 인덱스로 처리. 헤더 불일치·권한 오류는 실패.
 - 정상 종료 시 바뀐 행이 있을 때만 CSV를 전체 병합 교체. 최초 생성 If-None-Match, 갱신 If-Match 사용. Prefect 재시도는 최신 CSV부터 다시 읽어 병합.
-- failed 게시물을 다시 수집하려면 CSV에서 해당 행을 지움. 게시 후 수정·삭제는 자동 감지하지 않음.
+- failed 게시물을 다시 수집하려면 CSV에서 해당 행을 `incomplete`로 바꾸고 recorded_at을 현재 시각(UTC)으로 둠. 다음 실행이 listing.json으로 재수집함. 행을 지우면 목록 중간의 게시물은 앞쪽의 아는 ID에서 목록이 멈춰 다시 발견되지 않음. 게시 후 수정·삭제는 자동 감지하지 않음.
 
 ## 신규 수집과 재수집
 
@@ -45,7 +45,7 @@
 - 상세 본문을 찾지 못하면 image_list_complete=null. 본문을 확인했더라도 읽을 수 없는 이미지 주소가 있으면 false. 이미지 0장도 메타데이터 보존.
 - 목록에서 처음 발견한 원문은 상세 요청 전에 `listing.json`으로 한 번만 저장(이미 있으면 유지). 상세 이후 원문은 이미지 처리 전에 먼저 저장하고 처리 후 보완본 저장. 보완본이 생겨도 이전 산출물 유지.
 - enrich는 상세를 확인한 단계별 원문 중 observed_at 최대를 입력으로 쓰고, 미확보 이미지는 같은 게시물의 이전 원문에서 source_url로 보완([enrich 입력 원문 선택 ADR](https://sprint.suitestudy.com:4641/wiki/cmw6t0otv006nl601zproyv70)). 이를 위해 collect는 단계별 원문을 덮어쓰지 않고, observed_at을 상세 요청 시각으로 두며(같은 실행의 상세·이미지 단계 원문은 같은 값), 같은 관측 안에서 이미지 정보를 제거하지 않고, 게시물 폴더의 이미지를 지우지 않음.
-- HTTPS 출처·CDN 허용 호스트만 요청하고 리디렉션도 매번 검증. 요청 간 기본 1초 간격(Instagram은 아래 절). 허용 호스트가 `.`으로 시작하면 그 도메인의 하위 호스트를 허용.
+- HTTPS 출처·CDN 허용 호스트만 요청하고 리디렉션도 매번 검증. 본문에 `http://`로 적힌 이미지가 허용 호스트면 https로 바꿔 요청하고, 원문의 이미지 주소(source_url)는 적힌 그대로 둠(포토시그니처 2024~2025 게시물). 허용 호스트가 아닌 http 주소는 거부. 요청 간 기본 1초 간격(Instagram은 아래 절). 허용 호스트가 `.`으로 시작하면 그 도메인의 하위 호스트를 허용.
 - 응답·이미지 최대 10 MiB, 이미지 최대 4천만 픽셀. 넘으면 영구 실패. Pillow로 JPEG·PNG·WebP·GIF 파일을 검증하고 원래 바이트를 보존. 형식 변환은 하지 않음.
 
 ## Instagram
@@ -99,8 +99,8 @@
 - `src/neki_workflow/flows/collaborations/common/instagram.py:100` `def pinned(`
 - `src/neki_workflow/flows/collaborations/common/instagram.py:113` `def parse_profile(`
 - `src/neki_workflow/flows/collaborations/common/instagram.py:139` `def read_post(`
-- `src/neki_workflow/flows/collaborations/common/web.py:202` `def collect_posts(`
-- `src/neki_workflow/flows/collaborations/common/web.py:157` `def collect_post(`
+- `src/neki_workflow/flows/collaborations/common/web.py:210` `def collect_posts(`
+- `src/neki_workflow/flows/collaborations/common/web.py:165` `def collect_post(`
 - `src/neki_workflow/flows/collaborations/common/storage.py:25` `def put_object(`
 - `src/neki_workflow/flows/collaborations/common/storage.py:49` `def put_listing(`
 - `src/neki_workflow/flows/collaborations/common/storage.py:102` `def read_listing(`
