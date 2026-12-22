@@ -22,7 +22,8 @@ endif
 PREFECT_ENV = PREFECT_API_URL=$(API_URL)
 
 .DEFAULT_GOAL := help
-.PHONY: photosignature-collaborations harufilm-collaborations lifefourcuts-collaborations photoism-collaborations photogray-collaborations dontlxxkup-collaborations
+.PHONY: photosignature-collaborations harufilm-collaborations lifefourcuts-collaborations photoism-collaborations photogray-collaborations dontlxxkup-collaborations \
+	collaborations-enrich collaborations-enrich-dry-run
 .PHONY: help setup check spec-check hello lifefourcuts photoism dontlxxkup photosignature \
 	photogray planbstudio picdot monomansion harufilm photolabplus broomstudio \
 	collect enrich stores-sync stores-sync-dry-run test-stores-sync-db search-index legal-dong subway-station localstack localstack-down s3-init s3-ls \
@@ -140,9 +141,9 @@ stores-sync: ## 보강 지점을 안정적인 locationId로 동기화한다 (서
 stores-sync-dry-run: ## 지점 동기화 예상 건수를 확인한다 (DB 쓰기 없음)
 	@$(UV) run python -c "from neki_workflow.flows.stores.sync import stores_sync; print(stores_sync(persist=False))"
 
-test-stores-sync-db: ## 전용 PostGIS DB에서 지점 동기화와 enrich 적재 통합 테스트를 실행한다
+test-stores-sync-db: ## 전용 PostGIS DB에서 지점 동기화·enrich 적재와 브랜드 소식 반영 통합 테스트를 실행한다
 	@test -n "$$STORES_SYNC_TEST_DATABASE_URL" || (echo 'STORES_SYNC_TEST_DATABASE_URL이 필요합니다'; exit 1)
-	@$(UV) run pytest -q tests/test_stores_sync_db.py tests/test_stores_enrich_db.py
+	@$(UV) run pytest -q tests/test_stores_sync_db.py tests/test_stores_enrich_db.py tests/test_collaborations_enrich_db.py
 
 search-index: ## 서버 검색 색인 잡을 k8s Job 으로 띄운다 (NEKI_BATCH_IMAGE 없으면 경고 후 끝남)
 	@$(UV) run python -c "\
@@ -241,3 +242,9 @@ photogray-collaborations: ## 포토그레이 Instagram 브랜드 소식 원문�
 
 dontlxxkup-collaborations: ## 돈룩업 Instagram 브랜드 소식 원문과 이미지를 S3에 저장한다
 	$(UV) run python -c "from neki_workflow.flows.collaborations.collect.dontlxxkup import dontlxxkup_collaborations; dontlxxkup_collaborations()"
+
+collaborations-enrich: ## 브랜드 소식 완료 원문을 WebP로 바꿔 앱 DB에 반영한다 (S3, MEDIA_S3_BUCKET, DATABASE_URL, 서버 V57 필요)
+	$(UV) run python -c "from neki_workflow.flows.collaborations.enrich import collaborations_enrich; print(collaborations_enrich())"
+
+collaborations-enrich-dry-run: ## 브랜드 소식 반영 예상 건수를 확인한다 (미디어 버킷·DB 쓰기 없음, DATABASE_URL 읽기)
+	$(UV) run python -c "from neki_workflow.flows.collaborations.enrich import collaborations_enrich; print(collaborations_enrich(persist=False))"

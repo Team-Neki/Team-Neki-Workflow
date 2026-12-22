@@ -479,7 +479,7 @@ UI에서 꺼둔 스케줄이 배포할 때마다 되살아납니다. Airflow에�
 [Sprint HLD](https://sprint.suitestudy.com:4641/wiki/cmve1qomb005hka01j1l6xpm9)입니다.
 포토시그니처 프레임과 인생네컷·포토이즘·포토그레이·돈룩업·하루필름 공식 Instagram을
 `flows/collaborations/collect/`에서 수집합니다.
-OCR·기간 판정·운영 DB 반영은 후속 enrich의 책임입니다.
+OCR·기간 판정은 보류했고 운영 DB 반영은 아래 enrich의 책임입니다.
 
 - 브랜드: 실행 인자 없음. 출처 모듈이 `Platform` 값(`tb_brand.code`)을 원문 `brand_code`에 기록. 운영 `brand_id` 변환은 enrich 책임
 - 목록: 최신순으로 읽다가 `collected.csv`에 있는 ID를 만나면 멈춤. 인덱스가 비어 있는 첫 실행은 게시판 끝까지 읽음
@@ -492,6 +492,16 @@ OCR·기간 판정·운영 DB 반영은 후속 enrich의 책임입니다.
 ```bash
 make photosignature-collaborations
 make harufilm-collaborations    # Instagram 출처
+```
+
+DB 반영은 `collaborations-enrich`가 맡습니다(정책 `docs/spec/collaborations-enrich.md`). 완료 원문(`post.json`)의
+이미지를 WebP로 바꿔 서비스 미디어 버킷 `MEDIA_S3_BUCKET`의 `collaboration/` 아래에 올리고
+`tb_collaboration`, `tb_collaboration_image`에 씁니다. Instagram 고정 게시물과 이미지 0장 게시물은 뺍니다.
+서버 V57(`kind` NULL 허용)이 필요하고 수동 deployment이며 cron이 없습니다.
+
+```bash
+make collaborations-enrich-dry-run   # 미디어 버킷·DB 쓰기 없이 예상 건수
+make collaborations-enrich
 ```
 
 ### 로컬 S3 저장 (LocalStack)

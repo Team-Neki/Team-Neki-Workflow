@@ -22,9 +22,9 @@ def bucket() -> str:
     return value
 
 
-def put_object(data: bytes, *, key: str, content_type: str) -> str:
-    """이미 존재하면 성공으로 취급한다. 다른 S3 오류를 중복으로 숨기지 않는다."""
-    target = bucket()
+def put_object(data: bytes, *, key: str, content_type: str, target: str | None = None) -> str:
+    """이미 존재하면 성공으로 취급한다. 다른 S3 오류를 중복으로 숨기지 않는다. target이 없으면 원문 버킷에 쓴다."""
+    target = target or bucket()
     client = boto3.Session().client("s3")
     try:
         client.put_object(

@@ -29,6 +29,7 @@ src/neki_workflow/
     collaborations/
       collect/             브랜드 소식: 웹 게시판(photosignature), Instagram(lifefourcuts, photoism, photogray, dontlxxkup, harufilm)
       common/              원문 스키마·HTTP·이미지 검증·S3 저장, instagram.py(브라우저 수집)
+      enrich/              완료 원문을 WebP 변환해 앱 DB tb_collaboration 에 반영
     search_index/          서버 색인 Job 실행
     common/                도메인 공통 DB 연결·알림
 aws/config                로컬 개발용 AWS 프로파일

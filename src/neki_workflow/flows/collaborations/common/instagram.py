@@ -110,14 +110,19 @@ def pinned(nodes: list[dict], account: str) -> set[str]:
     }
 
 
+def profile_nodes(html: str) -> list[dict]:
+    """목록 HTML의 게시물 노드. 같은 shortcode가 여러 번 나오면 처음 것만 쓴다. enrich도 저장된 목록으로 고정 판정을 다시 한다."""
+    first: dict[str, dict] = {}
+    for node in media(html):
+        first.setdefault(node["code"], node)
+    return list(first.values())
+
+
 def parse_profile(
     html: str, observed_at: str, *, account: str, brand_code: str, source_key: str
 ) -> list[CollectedPost]:
     """프로필 첫 화면의 게시물. 고정 게시물, 다른 계정이 올린 공동 게시물과 동영상은 제외한다."""
-    first: dict[str, dict] = {}
-    for node in media(html):
-        first.setdefault(node["code"], node)
-    nodes = list(first.values())
+    nodes = profile_nodes(html)
     skipped = pinned(nodes, account)
     if skipped:
         print(f"고정 게시물로 보고 건너뜀: {sorted(skipped)}")
