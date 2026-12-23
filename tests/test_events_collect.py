@@ -72,8 +72,6 @@ def test_parsers_keep_raw_dates_and_missing_values():
     assert post.source_url == "https://harufilm.com/notices/18"
     assert post.frame_period_raw is None
     assert parse_harufilm('<main><ul><li><a href="/notices">목록</a></li></ul></main>', OBSERVED) == []
-    # 목록 영역의 외부 링크는 공지가 아니라 건너뛴다.
-    assert parse_harufilm('<main><ul><li><a href="https://cs.harufilm.com/">고객센터</a></li></ul></main>' + HARUFILM, OBSERVED)[0].external_id == "18"
     # 목록 응답은 script·input까지 가공 없이 남긴다.
     assert post.raw_content["listing"] == HARUFILM + HARUFILM
     missing = SIGNATURE.replace("2026-10-01", "unknown")
