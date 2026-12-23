@@ -72,7 +72,7 @@ def build() -> RunnerDeployment:
 
 ### 이름을 바꾸면 고아가 남습니다
 
-deployment는 flow 이름과 deployment 이름의 조합(`hello/hello-local`)으로 식별됩니다.
+deployment는 flow 이름과 deployment 이름의 조합(`smoke-test/smoke-test`)으로 식별됩니다.
 따라서 flow 함수명이나 `@flow(name=)`을 바꾸면 새 deployment가 만들어지고 **예전
 것은 지워지지 않은 채 남습니다.** entrypoint가 이미 없는 함수를 가리키므로 실행하면
 실패하지만, UI 목록에는 계속 보입니다.
