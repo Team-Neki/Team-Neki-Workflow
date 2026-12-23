@@ -249,12 +249,15 @@ def test_image_block_aborts_and_preserves_snapshot(monkeypatch):
 
 
 def test_all_details_failed_is_visible(monkeypatch):
-    _, listings, kwargs = run_collect(monkeypatch)
+    snapshots, listings, kwargs = run_collect(monkeypatch)
     monkeypatch.setattr(web, "fetch_page", lambda url, **kw: "<html>changed</html>" if "/notices/" in url else HARUFILM)
     with pytest.raises(RuntimeError, match="전부 실패"):
         web.collect_posts(**kwargs)
     assert listings[0].raw_content["listing"]
     assert listings[0].image_list_complete is None
+    # 선택자가 깨진 상세 응답도 detail을 채우지 않고 따로 남긴다.
+    assert snapshots[-1].raw_content["detail"] is None
+    assert snapshots[-1].raw_content["detail_unparsed"] == "<html>changed</html>"
 
 
 def test_repeated_list_page_stops_without_duplicate_posts(monkeypatch):
