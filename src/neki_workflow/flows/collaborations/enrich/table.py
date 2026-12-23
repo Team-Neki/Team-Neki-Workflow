@@ -1,30 +1,31 @@
-"""브랜드 소식 반영 SQL. 스키마는 서버 Flyway(V56, V57)가 소유하고 여기서는 읽고 쓰기만 한다."""
+"""브랜드 소식 반영 SQL. 스키마는 서버 Flyway(V56~V58)가 소유하고 여기서는 읽고 쓰기만 한다."""
 
 from datetime import datetime
 from typing import Any
 
 from neki_workflow.flows.common.postgres import connect
 
-# 반영 조건: 새 행이거나, 보강 버전이 다르거나, 같은 버전에서 더 새 관측일 때만 덮는다.
+# 매 실행 같은 관측을 다시 써서 바뀐 규칙이 기존 행에도 적용된다. 더 오래된 관측만 막는다.
 # first_observed_at, created_at, admin_* 는 처음 넣은 값을 그대로 둔다.
 UPSERT = """
 INSERT INTO tb_collaboration AS current (
-    brand_id, source_type, external_id, source_url, excerpt, kind, published_on,
-    first_observed_at, source_observed_at, enrich_version, created_at, updated_at
+    brand_id, source_type, external_id, source_url, title, excerpt, kind, published_on, start_on, end_on,
+    first_observed_at, source_observed_at, created_at, updated_at
 ) VALUES (
-    %(brand_id)s, %(source_type)s, %(external_id)s, %(source_url)s, %(excerpt)s, NULL, %(published_on)s,
-    %(first_observed_at)s, %(source_observed_at)s, %(enrich_version)s, %(now)s, %(now)s
+    %(brand_id)s, %(source_type)s, %(external_id)s, %(source_url)s, %(title)s, %(excerpt)s, NULL, %(published_on)s,
+    %(start_on)s, %(end_on)s, %(first_observed_at)s, %(source_observed_at)s, %(now)s, %(now)s
 )
 ON CONFLICT (brand_id, source_type, external_id) DO UPDATE SET
     source_url = EXCLUDED.source_url,
+    title = EXCLUDED.title,
     excerpt = EXCLUDED.excerpt,
     kind = EXCLUDED.kind,
     published_on = EXCLUDED.published_on,
+    start_on = EXCLUDED.start_on,
+    end_on = EXCLUDED.end_on,
     source_observed_at = EXCLUDED.source_observed_at,
-    enrich_version = EXCLUDED.enrich_version,
     updated_at = EXCLUDED.updated_at
-WHERE current.enrich_version <> EXCLUDED.enrich_version
-    OR current.source_observed_at < EXCLUDED.source_observed_at
+WHERE current.source_observed_at <= EXCLUDED.source_observed_at
 RETURNING id
 """
 
@@ -34,25 +35,24 @@ VALUES (%s, %s, %s, %s, %s)
 """
 
 
-def read_state() -> tuple[dict[str, int], dict[tuple[int, str, str], int], bool]:
-    """브랜드 code -> id, 반영된 게시물 -> enrich_version, kind NULL 허용 여부를 한 번에 읽는다."""
+def read_state() -> tuple[dict[str, int], bool]:
+    """브랜드 code -> id와, 서버 V58(제목·기간 컬럼)이 적용됐는지를 읽는다."""
     with connect() as connection, connection.cursor() as cursor:
-        cursor.execute(
-            "SELECT attnotnull FROM pg_attribute WHERE attrelid = to_regclass('tb_collaboration') "
-            "AND attname = 'kind' AND NOT attisdropped"
-        )
-        kind = cursor.fetchone()
-        if kind is None:
+        cursor.execute("SELECT to_regclass('tb_collaboration') IS NOT NULL")
+        if not cursor.fetchone()[0]:
             raise RuntimeError("tb_collaboration 이 없습니다. 서버 Flyway V56을 먼저 적용하세요.")
+        cursor.execute(
+            "SELECT count(*) FROM pg_attribute WHERE attrelid = to_regclass('tb_collaboration') "
+            "AND attname IN ('title', 'start_on', 'end_on') AND NOT attisdropped"
+        )
+        ready = cursor.fetchone()[0] == 3
         cursor.execute("SELECT code, id FROM tb_brand WHERE deleted_at IS NULL AND code IS NOT NULL")
         brands: dict[str, int] = {}
         for code, brand_id in cursor.fetchall():
             if code in brands:
                 raise ValueError(f"중복 브랜드 code: {code}")
             brands[code] = brand_id
-        cursor.execute("SELECT brand_id, source_type, external_id, enrich_version FROM tb_collaboration")
-        versions = {(b, s, e): v for b, s, e, v in cursor.fetchall()}
-    return brands, versions, not kind[0]
+    return brands, ready
 
 
 def reflect(row: dict[str, Any], images: list[tuple[str, int, int]], now: datetime) -> bool:

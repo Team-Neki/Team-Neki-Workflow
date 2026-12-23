@@ -131,12 +131,11 @@ def parse_profile(
         code = node["code"]
         if author(node) != account or node["media_type"] == VIDEO or code in skipped:
             continue
-        text = caption(node)
+        # Instagram에는 제목 필드가 없다. 제목은 enrich가 캡션에서 정한다.
         posts[code] = CollectedPost(
             brand_code=brand_code, source_key=source_key, external_id=code,
             source_url=f"https://www.instagram.com/{account}/p/{code}/", observed_at=observed_at,
             raw_content={"listing": html, "detail": None}, source_type="instagram",
-            title=next((line.strip() for line in (text or "").splitlines() if line.strip()), None),
         )
     return list(posts.values())
 

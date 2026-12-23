@@ -67,7 +67,7 @@
 - 고정으로 본 게시물은 인덱스에 기록하지 않음. 아는 ID에서 멈추지 않고 나머지 중 인덱스에 없는 게시물을 모두 처리함.
 - 게시물 ID(external_id)는 shortcode. 작성자가 등록 계정인 게시물만 수집하고, 다른 계정이 올리고 공동 작성자로 등록 계정을 넣은 게시물은 제외.
 - 동영상 게시물(`media_type` 2)은 목록에서 제외. 여러 장 게시물 안의 동영상 항목은 건너뛰고 이미지 항목만 원문 순서로 수집.
-- title은 캡션 첫 줄, body는 캡션 전체, published_at_raw는 게시물 JSON의 `taken_at`(Unix 초) 문자열. source_type은 `instagram`.
+- title은 null(Instagram에는 제목 필드가 없고 제목은 enrich가 본문에서 정함), body는 캡션 전체, published_at_raw는 게시물 JSON의 `taken_at`(Unix 초) 문자열. source_type은 `instagram`.
 - 이미지는 게시물 JSON `image_versions2.candidates`의 첫 후보(원본 크기). 서명된 CDN URL은 그대로 요청하고 바꾸지 않음. URL은 만료되므로 같은 실행에서 바로 받음.
 - 상세 응답에서 같은 shortcode의 게시물 JSON을 찾지 못하면 상세 실패(incomplete). 목록에서 게시물을 하나도 찾지 못하면 flow 실패.
 - 401/403/429, 로그인(`/accounts/login`)·확인(`/challenge`, `/checkpoint`) 페이지로의 이동은 해당 flow 중단.
@@ -99,7 +99,7 @@
 - `src/neki_workflow/flows/collaborations/common/instagram.py:35` `def fetch_document(`
 - `src/neki_workflow/flows/collaborations/common/instagram.py:100` `def pinned(`
 - `src/neki_workflow/flows/collaborations/common/instagram.py:121` `def parse_profile(`
-- `src/neki_workflow/flows/collaborations/common/instagram.py:144` `def read_post(`
+- `src/neki_workflow/flows/collaborations/common/instagram.py:143` `def read_post(`
 - `src/neki_workflow/flows/collaborations/common/web.py:214` `def collect_posts(`
 - `src/neki_workflow/flows/collaborations/common/web.py:167` `def collect_post(`
 - `src/neki_workflow/flows/collaborations/common/storage.py:25` `def put_object(`

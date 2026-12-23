@@ -243,7 +243,7 @@ photogray-collaborations: ## 포토그레이 Instagram 브랜드 소식 원문�
 dontlxxkup-collaborations: ## 돈룩업 Instagram 브랜드 소식 원문과 이미지를 S3에 저장한다
 	$(UV) run python -c "from neki_workflow.flows.collaborations.collect.dontlxxkup import dontlxxkup_collaborations; dontlxxkup_collaborations()"
 
-collaborations-enrich: ## 브랜드 소식 완료 원문을 WebP로 바꿔 앱 DB에 반영한다 (S3, MEDIA_S3_BUCKET, DATABASE_URL, 서버 V57 필요)
+collaborations-enrich: ## 브랜드 소식 완료 원문을 WebP로 바꿔 앱 DB에 반영한다 (S3, MEDIA_S3_BUCKET, DATABASE_URL, 서버 V58 필요)
 	$(UV) run python -c "from neki_workflow.flows.collaborations.enrich import collaborations_enrich; print(collaborations_enrich())"
 
 collaborations-enrich-dry-run: ## 브랜드 소식 반영 예상 건수를 확인한다 (미디어 버킷·DB 쓰기 없음, DATABASE_URL 읽기)

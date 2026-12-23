@@ -40,10 +40,9 @@ def test_profile_keeps_own_photos_in_order():
     posts = parse(page)
     assert [p.external_id for p in posts] == ["PINNEDold", "NEWimage"]
     post = posts[1]
-    assert post.title == "첫 줄" and post.source_type == "instagram"
+    assert post.title is None and post.source_type == "instagram"
     assert post.source_url == "https://www.instagram.com/photogray_official/p/NEWimage/"
     assert post.raw_content == {"listing": page, "detail": None}
-    assert parse(html(node("x", text=None)))[0].title is None
     assert parse("<html>login</html>") == []
 
 

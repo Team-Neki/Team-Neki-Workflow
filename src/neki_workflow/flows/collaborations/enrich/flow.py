@@ -19,11 +19,9 @@ from neki_workflow.flows.collaborations.common.post import CollectedPost
 from neki_workflow.flows.collaborations.common.storage import (
     bucket, load_post, put_object, read_index, read_listing, retry_storage,
 )
-from neki_workflow.flows.collaborations.enrich import table
+from neki_workflow.flows.collaborations.enrich import extract, table
 from neki_workflow.flows.stores.common.manifest import KST
 
-# 반영 규칙을 바꾸면 올린다. 다른 버전으로 반영된 게시물은 다음 실행에서 다시 반영된다.
-ENRICH_VERSION = 1
 WEBP_QUALITY = 80
 MEDIA_BUCKET_ENV = "MEDIA_S3_BUCKET"
 # 서버 /file/image/<key> 가 서빙하는 서비스 미디어 버킷 안의 prefix. pose/, logo/ 와 같은 단수형
@@ -129,28 +127,27 @@ def reflect_post(
         if persist:
             put_object(data, key=key, content_type="image/webp", target=target)
         images.append((key, width, height))
+    published = published_on(post)
+    start_on, end_on = extract.period(post, published)
     row = dict(
-        brand_id=brand_id, source_type=source_type, external_id=external_id,
-        source_url=post.source_url, excerpt=excerpt(post), published_on=published_on(post),
+        brand_id=brand_id, source_type=source_type, external_id=external_id, source_url=post.source_url,
+        title=extract.title(post), excerpt=excerpt(post), published_on=published, start_on=start_on, end_on=end_on,
         first_observed_at=min(to_kst(listing.observed_at), to_kst(post.observed_at)),
-        source_observed_at=to_kst(post.observed_at), enrich_version=ENRICH_VERSION,
+        source_observed_at=to_kst(post.observed_at),
     )
     if not persist:
         return "reflected"
     return "reflected" if table.reflect(row, images, datetime.now(KST).replace(tzinfo=None)) else "older"
 
 
-def enrich_source(
-    source_key: str, *, brands: dict[str, int], versions: dict[tuple[int, str, str], int],
-    persist: bool, target: str | None,
-) -> dict[str, Any]:
+def enrich_source(source_key: str, *, brands: dict[str, int], persist: bool, target: str | None) -> dict[str, Any]:
     """출처 하나. 브랜드 매핑이 없으면 그 출처만 멈추고, 게시물 실패는 나머지를 끝까지 처리한다."""
     logger = get_run_logger()
     index, _ = read_index.fn(source_key)
     complete = sorted(external_id for external_id, (status, _) in index.items() if status == "complete")
     summary: dict[str, Any] = dict(
         complete=len(complete), not_complete=len(index) - len(complete),
-        unchanged=0, reflected=0, pinned=0, no_images=0, older=0, failed=0,
+        reflected=0, pinned=0, no_images=0, older=0, failed=0,
     )
     if not complete:
         return summary
@@ -161,10 +158,6 @@ def enrich_source(
     brand_id, source_type = brands[probe.brand_code], SOURCE_TYPES[probe.source_type]
     failures: dict[str, str] = {}
     for external_id in complete:
-        # 완료 원문(post.json)은 덮어쓰지 않으므로 같은 버전으로 반영된 게시물은 다시 읽지 않는다.
-        if versions.get((brand_id, source_type, external_id)) == ENRICH_VERSION:
-            summary["unchanged"] += 1
-            continue
         try:
             result = reflect_post(
                 source_key, external_id, brand_code=probe.brand_code, brand_id=brand_id,
@@ -189,22 +182,23 @@ def enrich_source(
 def collaborations_enrich(persist: bool = True) -> dict[str, Any]:
     """S3 원문 저장소의 완료 원문을 WebP로 바꿔 서비스 미디어 버킷에 올리고 앱 DB에 반영한다.
 
+    매 실행 완료 원문 전체를 다시 가공해 반영하므로 규칙을 바꿔 배포하면 다음 실행에서 기존 행에도 적용된다.
     persist=False는 원문을 읽고 이미지 변환까지 하지만 미디어 버킷과 DB에 쓰지 않는다. DB는 읽는다.
     게시물이나 출처가 하나라도 실패하면 나머지를 끝까지 처리한 뒤 실행을 실패로 끝낸다.
     """
     logger = get_run_logger()
     target = media_bucket() if persist else None
-    brands, versions, kind_nullable = table.read_state()
-    if not kind_nullable:
+    brands, ready = table.read_state()
+    if not ready:
         if persist:
-            raise RuntimeError("tb_collaboration.kind 가 NOT NULL 입니다. 서버 Flyway V57을 먼저 적용하세요.")
-        logger.warning("tb_collaboration.kind 가 NOT NULL 입니다. 서버 V57 전에는 반영할 수 없습니다.")
+            raise RuntimeError("tb_collaboration 에 제목·기간 컬럼이 없습니다. 서버 Flyway V58을 먼저 적용하세요.")
+        logger.warning("tb_collaboration 에 제목·기간 컬럼이 없습니다. 서버 V58 전에는 반영할 수 없습니다.")
     results: dict[str, Any] = {}
     failed = False
     for source_key in list_sources():
         try:
             results[source_key] = enrich_source(
-                source_key, brands=brands, versions=versions, persist=persist, target=target
+                source_key, brands=brands, persist=persist, target=target
             )
         except psycopg.OperationalError:
             raise
@@ -217,4 +211,4 @@ def collaborations_enrich(persist: bool = True) -> dict[str, Any]:
         logger.info("%s: %s", source_key, results[source_key])
     if failed:
         raise RuntimeError(f"반영하지 못한 게시물이나 출처가 있습니다: {results}")
-    return {"persisted": persist, "enrich_version": ENRICH_VERSION, "sources": results}
+    return {"persisted": persist, "sources": results}

@@ -153,13 +153,14 @@ def run(code="NEW", persist=True):
 
 def test_reflect_post_writes_kst_row_and_ordered_images(raw):
     raw["listing"] = _with(post(images=0), observed_at=LISTED)
-    raw["post"] = _with(post(images=2), body=" 캡션 ")
+    raw["post"] = _with(post(images=2), body=" \u2800\n[PHOTOGRAY X JYP]\n11/28(금) ~ 12/31(수) ")
     assert run() == "reflected"
     row, images, _ = enrich.table.reflect.call_args.args
     assert row == dict(
         brand_id=7, source_type="INSTAGRAM", external_id="NEW", source_url=f"https://www.instagram.com/{ACCOUNT}/p/NEW/",
-        excerpt="캡션", published_on=date(2025, 11, 26), first_observed_at=datetime(2026, 12, 17, 2, 30),
-        source_observed_at=datetime(2026, 12, 17, 2, 34, 46, 278644), enrich_version=enrich.ENRICH_VERSION,
+        title="[PHOTOGRAY X JYP]", excerpt="\u2800\n[PHOTOGRAY X JYP]\n11/28(금) ~ 12/31(수)",
+        published_on=date(2025, 11, 26), start_on=date(2025, 11, 28), end_on=date(2025, 12, 31),
+        first_observed_at=datetime(2026, 12, 17, 2, 30), source_observed_at=datetime(2026, 12, 17, 2, 34, 46, 278644),
     )
     assert images == [(enrich.media_key(f"{i:064x}"), 3, 2) for i in range(2)]
     assert [call.kwargs["key"] for call in enrich.put_object.call_args_list] == [key for key, *_ in images]
@@ -220,16 +221,16 @@ def source(monkeypatch):
     return calls
 
 
-def test_only_complete_posts_not_yet_reflected_at_this_version_are_processed(source):
-    versions = {(7, "INSTAGRAM", "DONE"): enrich.ENRICH_VERSION, (7, "INSTAGRAM", "OLD"): enrich.ENRICH_VERSION - 1}
-    summary = enrich.enrich_source(SOURCE, brands={"PHOTOGRAY": 7}, versions=versions, persist=True, target="media")
-    assert sorted(call.args[1] for call in source.call_args_list) == ["BROKEN", "NEW", "OLD"]
+def test_every_complete_post_is_processed_every_run(source):
+    # 이미 반영된 게시물도 다시 가공한다. 바뀐 규칙이 기존 행에 적용되는 경로다.
+    summary = enrich.enrich_source(SOURCE, brands={"PHOTOGRAY": 7}, persist=True, target="media")
+    assert sorted(call.args[1] for call in source.call_args_list) == ["BROKEN", "DONE", "NEW", "OLD"]
     assert summary["complete"] == 4 and summary["not_complete"] == 2
-    assert summary["unchanged"] == 1 and summary["reflected"] == 2 and summary["failed"] == 1
+    assert summary["reflected"] == 3 and summary["failed"] == 1
     assert list(summary["failures"]) == ["BROKEN"]
 
 
 def test_missing_brand_mapping_stops_the_source(source):
     with pytest.raises(ValueError, match="PHOTOGRAY"):
-        enrich.enrich_source(SOURCE, brands={}, versions={}, persist=True, target="media")
+        enrich.enrich_source(SOURCE, brands={}, persist=True, target="media")
     source.assert_not_called()
