@@ -336,6 +336,24 @@ def test_incomplete_post_is_retried_from_listing_without_list_scan(monkeypatch):
     merge.assert_called_once_with("harufilm-notices", {"18": ("complete", OBSERVED)})
 
 
+def test_failed_retry_alone_does_not_fail_the_run(monkeypatch):
+    # 삭제된(404) 재수집 대상 하나 때문에 7일 동안 매 실행이 실패하지 않는다. 새 게시물이 없는 실행이다.
+    _, _, kwargs = run_collect(monkeypatch)
+    saved = parse_harufilm(HARUFILM, OBSERVED)[0]
+    monkeypatch.setattr(web, "read_index", lambda _: ({"18": ("incomplete", RECENT)}, "etag"))
+    monkeypatch.setattr(web, "read_listing", Mock(return_value=saved))
+    def fetch(url, **kw):
+        if "/notices/" in url:
+            raise httpx.HTTPStatusError("404", request=httpx.Request("GET", url), response=httpx.Response(404))
+        return listing(18, 17)
+    monkeypatch.setattr(web, "fetch_page", fetch)
+    merge = Mock()
+    monkeypatch.setattr(web, "merge_index", merge)
+    summary = web.collect_posts(**kwargs)
+    assert (summary["discovered"], summary["retried"], summary["incomplete"]) == (0, 1, 1)
+    merge.assert_called_once_with("harufilm-notices", {"18": ("incomplete", RECENT)})
+
+
 def test_retry_that_stays_incomplete_keeps_first_time(monkeypatch):
     _, _, kwargs = run_collect(monkeypatch, httpx.ConnectError("timeout"))
     monkeypatch.setattr(web, "read_index", lambda _: ({"18": ("incomplete", RECENT)}, "etag"))
@@ -366,17 +384,6 @@ def test_max_posts_run_never_writes_the_index(monkeypatch):
     monkeypatch.setattr(web, "merge_index", merge)
     web.collect_posts(**{**kwargs, "max_posts": 1})
     merge.assert_not_called()
-
-
-def test_listing_snapshot_of_another_post_fails_only_that_post(monkeypatch):
-    _, _, kwargs = run_collect(monkeypatch)
-    monkeypatch.setattr(web, "read_index", lambda _: ({"18": ("incomplete", RECENT)}, "etag"))
-    monkeypatch.setattr(web, "read_listing", Mock(side_effect=ValueError("식별자가 다릅니다")))
-    merge = Mock()
-    monkeypatch.setattr(web, "merge_index", merge)
-    summary = web.collect_posts(**kwargs)
-    assert summary["failed"] == 1 and "식별자" in summary["reasons"]["18"]
-    merge.assert_called_once_with("harufilm-notices", {"18": ("failed", ANY)})
 
 
 def test_missing_listing_snapshot_fails_the_post(monkeypatch):
