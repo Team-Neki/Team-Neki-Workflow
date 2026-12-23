@@ -15,8 +15,8 @@
 - 매 실행 완료 원문 전체를 다시 가공해 반영함. 규칙을 바꿔 배포하면 다음 실행에서 기존 행에도 적용되며 버전 번호를 관리하지 않음. enrich는 원문 저장소만 읽어 출처 사이트에 요청하지 않으므로 실행 횟수가 크롤링 부하와 무관함
 - 공개 범위 판단은 없음. 수집한 게시물을 모두 반영하고 Instagram 고정 게시물만 뺌
 - 제목과 운영 기간은 원문 텍스트에서 규칙으로 추출(아래 절). HLD 2.4의 이미지 OCR은 하지 않음
-- 관리자 덮어쓰기(`admin_title`, `admin_excerpt`, `admin_start_on`, `admin_end_on`, `admin_hidden`)는 Admin만 씀. 서빙은 관리자 값이 있으면 그 값을 씀. 상태(진행 중·예정·종료)와 신규 여부는 저장하지 않고 API가 응답할 때 날짜로 계산
-- 테이블 스키마는 Team-Neki-Server Flyway(V56 생성, V57 `kind` NULL 허용, V58 제목·기간·관리자 덮어쓰기 추가와 `enrich_version` 삭제)가 소유. enrich는 DDL을 실행하지 않음
+- 관리자 덮어쓰기(`admin_title`, `admin_excerpt`, `admin_period_override`·`admin_start_on`·`admin_end_on`, `admin_hidden`)는 Admin만 씀. 서빙은 관리자 값이 있으면 그 값을 씀. 기간은 `admin_period_override`가 참일 때 관리자 날짜를 NULL(종료일 없음)까지 그대로 씀. 상태(진행 중·예정·종료)와 신규 여부는 저장하지 않고 API가 응답할 때 날짜로 계산
+- 테이블 스키마는 Team-Neki-Server Flyway(V56 생성, V57 `kind` NULL 허용, V58 제목·기간·관리자 덮어쓰기 추가와 `enrich_version` NULL 허용)가 소유. `enrich_version`은 쓰지 않으며 서버가 다음 버전에서 지움. enrich는 DDL을 실행하지 않음
 
 ## 입력 선택
 
@@ -74,7 +74,8 @@
 | `first_observed_at` | 처음 넣을 때 `listing.json`과 `post.json`의 observed_at 중 이른 것. `listing.json`은 목록에서 처음 발견할 때 한 번만 저장되므로 게시물 원문 중 가장 이름. 갱신 때는 바꾸지 않음 |
 | `source_observed_at` | `post.json`의 observed_at |
 | `created_at`·`updated_at` | 반영 시각. `created_at`은 처음 넣을 때만 |
-| `admin_*` | 쓰지 않음. `admin_hidden`은 DB 기본값 FALSE, 나머지는 NULL |
+| `admin_*` | 쓰지 않음. `admin_hidden`·`admin_period_override`는 DB 기본값 FALSE, 나머지는 NULL |
+| `enrich_version` | 쓰지 않음(NULL). 이전 Workflow가 쓴 값은 그대로 남음 |
 
 - 시각은 모두 시간대 없는 `TIMESTAMP`에 KST 벽시계. 원문의 UTC ISO 문자열을 KST로 바꾸고 시간대를 뗌
 - 브랜드와 출처 유형은 출처의 첫 완료 게시물 `listing.json`에서 정하고, 게시물마다 `listing.json`·`post.json`의 식별자·브랜드·유형이 같은지 확인. 다르면 그 게시물 실패
@@ -108,7 +109,7 @@
 - 반영 조건: 새 행이거나, `source_observed_at`이 기존 행보다 오래되지 않았을 때 덮음. 같은 관측도 다시 써서 바뀐 규칙이 적용됨. 더 오래된 관측이면 게시물·이미지 행을 바꾸지 않고 `older`로 셈
 - 이미지 업로드는 DB 반영 전에 끝냄. DB가 참조하는 키는 반영 시점에 미디어 버킷에 있음
 - `admin_*` 컬럼, `first_observed_at`, `created_at`은 갱신하지 않음. 원문이 사라져도 행을 지우지 않음
-- 실행 시작 때 `title`·`start_on`·`end_on` 컬럼이 없으면(서버 V58 전) `persist=True`는 바로 실패. `tb_collaboration`이 없으면(V56 전) 실패. V58은 `enrich_version`을 지우므로 V58 뒤에는 이전 Workflow가 실패함. 서버 V58 적용 후 배포
+- 실행 시작 때 `title`·`start_on`·`end_on` 컬럼이 없으면(서버 V58 전) `persist=True`는 바로 실패. `tb_collaboration`이 없으면(V56 전) 실패. V58은 `enrich_version`의 NOT NULL만 풀어 V58 뒤에도 이전 Workflow(값을 씀)로 롤백할 수 있음. 서버 V58 적용 후 배포
 
 구현 : `src/neki_workflow/flows/collaborations/enrich/table.py:10` `UPSERT = `,
 `src/neki_workflow/flows/collaborations/enrich/table.py:28` `WHERE current.source_observed_at <= EXCLUDED.source_observed_at`,
