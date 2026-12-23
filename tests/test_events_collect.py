@@ -36,26 +36,26 @@ def test_parsers_keep_raw_dates_and_missing_values():
         "580", "2026-10-01", "10.01~12.31"
     )
     assert post.source_url.endswith("bo_table=frame&wr_id=580")
-    assert post.raw_content["detail"] is None
+    assert post.raw_content == {"listing": SIGNATURE, "detail": None}
     post = parse_harufilm(HARUFILM + HARUFILM, OBSERVED)[0]
     assert len(parse_harufilm(HARUFILM + HARUFILM, OBSERVED)) == 1
     assert post.title == "하루필름 소식"
     assert post.frame_period_raw is None
-    assert "not-for-storage" not in post.raw_content["listing"]
-    assert "<script" not in post.raw_content["listing"]
+    # 목록 응답은 script·input까지 가공 없이 남긴다.
+    assert post.raw_content["listing"] == HARUFILM + HARUFILM
     missing = SIGNATURE.replace("2026-10-01", "unknown")
     assert parse_signature(missing, OBSERVED)[0].published_at_raw is None
 
 
 def test_detail_keeps_original_order_and_marks_unknown_images():
     post = parse_harufilm(HARUFILM, OBSERVED)[0]
-    web.read_detail(post, '''<div class="board_txt_area"><img src="/a.png">
-    <img><img data-original="https://cdn.imweb.me/b.png" src="placeholder"></div>''',
-                    selector=".board_txt_area")
+    html = '''<html><script>ignore()</script><div class="board_txt_area"><img src="/a.png">
+    <img><img data-original="https://cdn.imweb.me/b.png" src="placeholder"></div></html>'''
+    web.read_detail(post, html, selector=".board_txt_area")
     assert [i.image_order for i in post.images] == [0, 2]
     assert post.image_list_complete is False
     assert post.images[1].source_url == "https://cdn.imweb.me/b.png"
-    assert "board_txt_area" in post.raw_content["detail"]
+    assert post.raw_content["detail"] == html
 
 
 def test_empty_detail_is_not_a_missing_container():
@@ -212,6 +212,9 @@ def test_all_details_failed_is_visible(monkeypatch):
         web.collect_posts(**kwargs)
     assert snapshots[0].raw_content["listing"]
     assert snapshots[0].image_list_complete is None
+    # 선택자가 깨진 상세 응답도 detail을 채우지 않고 따로 남긴다.
+    assert snapshots[-1].raw_content["detail"] is None
+    assert snapshots[-1].raw_content["detail_unparsed"] == "<html>changed</html>"
 
 
 def test_preview_never_writes_s3(monkeypatch):

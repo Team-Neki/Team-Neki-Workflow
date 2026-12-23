@@ -27,5 +27,6 @@ class CollectedPost:
     frame_period_raw: str | None = None
     image_list_complete: bool | None = None
     images: list[CollectedImage] = field(default_factory=list)
-    schema_version: str = "1"
+    # 2: raw_content가 잘라낸 HTML 조각이 아니라 응답 HTML 전체다.
+    schema_version: str = "2"
     source_type: str = "website"

@@ -9,7 +9,7 @@ from io import BytesIO
 from urllib.parse import urljoin, urlsplit
 
 import httpx
-from bs4 import BeautifulSoup, Tag
+from bs4 import BeautifulSoup
 from PIL import Image
 from prefect import get_run_logger, task
 
@@ -90,14 +90,6 @@ def fetch_page(url: str, *, hosts: tuple[str, ...], delay_seconds: float) -> str
     return html
 
 
-def clean_html(node: Tag) -> str:
-    """본문만 남긴다. 실행 코드와 입력 값은 재처리 원문에 필요하지 않다."""
-    copy = BeautifulSoup(str(node), "html.parser")
-    for el in copy.select("script, style, input"):
-        el.decompose()
-    return str(copy)
-
-
 def validate_image(data: bytes) -> str:
     """확장자·HTTP 헤더를 믿지 않고 실제 이미지 구조와 디코딩을 확인한다."""
     with warnings.catch_warnings():
@@ -136,8 +128,11 @@ def read_detail(post: CollectedPost, html: str, *, selector: str) -> None:
     soup = BeautifulSoup(html, "html.parser")
     content = soup.select_one(selector)
     if content is None:
+        # detail은 상세를 확인한 원문 표시라 비워 두고, 파서를 고친 뒤 다시 파싱할 응답만 따로 남긴다.
+        post.raw_content["detail_unparsed"] = html
         raise ValueError("상세 본문을 찾지 못했습니다. 페이지 구조를 확인하세요.")
-    post.raw_content["detail"] = clean_html(content)
+    # 선택자가 깨져도 다시 파싱할 수 있게 응답 HTML 전체를 가공 없이 남긴다.
+    post.raw_content["detail"] = html
     post.body = content.get_text("\n", strip=True) or None
     post.image_list_complete = True
     for order, node in enumerate(content.select("img")):
@@ -210,6 +205,8 @@ def collect_posts(
             logger.warning("%s 상세 수집 실패: %s", post.external_id, error)
             summary["incomplete"] += 1
             reasons[post.external_id] = f"상세 수집 실패: {error}"
+            if persist and "detail_unparsed" in post.raw_content:
+                put_post(post)
             continue
         if persist:
             put_post(post)
