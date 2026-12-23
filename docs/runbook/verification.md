@@ -15,7 +15,7 @@ flow 로직만 바꿨다면 단독 실행으로 충분합니다. 수집 flow는 
 
 ```bash
 make localstack
-make hello
+make smoke-test
 make lifefourcuts
 make photoism
 make dontlxxkup
@@ -147,7 +147,7 @@ PREFECT_HOME=/tmp/pf-test uv run prefect server start --host 127.0.0.1 --port 43
 export PREFECT_API_URL=http://127.0.0.1:4301/api
 uv run prefect work-pool create neki-pool --type process
 WORKFLOW_IMAGE=ghcr.io/team-neki/team-neki-workflow:local make deploy PORT=4301
-uv run prefect deployment inspect hello/hello-local | grep image
+uv run prefect deployment inspect smoke-test/smoke-test | grep image
 ```
 
 검증에는 `PREFECT_HOME`을 임시 경로로 지정해 격리해야 합니다. 지정하지 않으면
