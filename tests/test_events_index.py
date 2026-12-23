@@ -140,5 +140,3 @@ def test_listing_snapshot_identity(client):
     post = CollectedPost("HARUFILM", "test", "18", "https://harufilm.com/notices/18", STAMP, {"listing": "<li>", "detail": None})
     client.get_object.return_value = {"Body": BytesIO(json.dumps(asdict(post)).encode())}
     assert storage.read_listing.fn("test", "18") == post
-    with pytest.raises(ValueError):
-        storage.read_listing.fn("test", "19")

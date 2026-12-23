@@ -31,7 +31,8 @@
 - 재수집 : 인덱스의 미완료 게시물은 목록을 거치지 않고 `listing.json`의 상세 URL로 다시 수집. 처음 미완료로 기록한 지 7일이 지나면 요청 없이 실패로 바꿈. `listing.json`이 없으면 실패로 기록.
 - 반환값은 discovered(새 게시물)/retried(재수집)/collected/recovered/incomplete/failed 건수와 미완료·영구 실패 ID별 사유(reasons). persist=False는 인덱스를 읽지 않고 S3 읽기·쓰기를 모두 생략하며 검증 완료 건수를 collected로 반환.
 - 상세 확인과 발견 이미지 전체 저장이 완료된 경우에만 post.json 생성. persist=False는 완료 여부 조회 없이 원문 검증.
-- 상세를 확인했고 남은 이미지 실패가 모두 영구 원인(data:·빈 주소, 이미지 HTTP 4xx, 파일 검증·크기 실패)이면 failed로 기록. 상세 실패, 5xx·네트워크 오류가 하나라도 있으면 incomplete로 기록.
+- 상세를 확인했고 남은 이미지 실패가 모두 영구 원인(data:·빈 주소, 이미지 HTTP 4xx, 파일 검증·크기 실패)이면 failed로 기록. 상세 실패, 5xx·네트워크 오류가 하나라도 있으면 incomplete로 기록. 상세 404(게시물 삭제)도 일시 오류와 구분하지 않고 incomplete로 두며 7일 뒤 failed가 됨.
+- 이번 목록에서 새로 찾은 게시물의 상세가 하나도 확인되지 않으면(파서 깨짐 의심) 인덱스를 기록한 뒤 flow 실패. 재수집 대상만 실패한 실행은 실패로 끝내지 않음.
 
 ## 원문과 이미지
 
@@ -73,5 +74,5 @@
 - `src/neki_workflow/flows/events/common/storage.py:25` `def put_object(`
 - `src/neki_workflow/flows/events/common/storage.py:49` `def put_listing(`
 - `src/neki_workflow/flows/events/common/storage.py:102` `def read_listing(`
-- `src/neki_workflow/flows/events/common/storage.py:143` `def merge_index(`
+- `src/neki_workflow/flows/events/common/storage.py:140` `def merge_index(`
 - `src/neki_workflow/flows/events/common/post.py:17` `class CollectedPost:`
