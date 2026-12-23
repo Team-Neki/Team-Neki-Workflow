@@ -72,6 +72,8 @@ def test_parsers_keep_raw_dates_and_missing_values():
     assert post.source_url == "https://harufilm.com/notices/18"
     assert post.frame_period_raw is None
     assert parse_harufilm('<main><ul><li><a href="/notices">목록</a></li></ul></main>', OBSERVED) == []
+    # 목록 영역의 외부 링크는 공지가 아니라 건너뛴다.
+    assert parse_harufilm('<main><ul><li><a href="https://cs.harufilm.com/">고객센터</a></li></ul></main>' + HARUFILM, OBSERVED)[0].external_id == "18"
     # 목록 응답은 script·input까지 가공 없이 남긴다.
     assert post.raw_content["listing"] == HARUFILM + HARUFILM
     missing = SIGNATURE.replace("2026-10-01", "unknown")
@@ -238,12 +240,19 @@ def test_image_block_aborts_and_preserves_snapshot(monkeypatch):
 
 
 def test_all_details_failed_is_visible(monkeypatch):
-    _, listings, kwargs = run_collect(monkeypatch)
+    snapshots, listings, kwargs = run_collect(monkeypatch)
     monkeypatch.setattr(web, "fetch_page", lambda url, **kw: "<html>changed</html>" if "/notices/" in url else HARUFILM)
+    merge = Mock()
+    monkeypatch.setattr(web, "merge_index", merge)
     with pytest.raises(RuntimeError, match="전부 실패"):
         web.collect_posts(**kwargs)
+    # 실패로 끝나도 미완료 기록은 먼저 남겨 7일 기한의 기준 시각을 잃지 않는다.
+    merge.assert_called_once_with("harufilm-notices", {"18": ("incomplete", ANY)})
     assert listings[0].raw_content["listing"]
     assert listings[0].image_list_complete is None
+    # 선택자가 깨진 상세 응답도 detail을 채우지 않고 따로 남긴다.
+    assert snapshots[-1].raw_content["detail"] is None
+    assert snapshots[-1].raw_content["detail_unparsed"] == "<html>changed</html>"
 
 
 def test_repeated_list_page_stops_without_duplicate_posts(monkeypatch):
@@ -350,6 +359,25 @@ def test_expired_incomplete_becomes_failed_without_requests(monkeypatch):
     assert (summary["retried"], summary["failed"]) == (0, 1)
     assert "7일" in summary["reasons"]["18"]
     assert fetch.call_count == 1
+    merge.assert_called_once_with("harufilm-notices", {"18": ("failed", ANY)})
+
+
+def test_max_posts_run_never_writes_the_index(monkeypatch):
+    _, _, kwargs = run_collect(monkeypatch)
+    merge = Mock()
+    monkeypatch.setattr(web, "merge_index", merge)
+    web.collect_posts(**{**kwargs, "max_posts": 1})
+    merge.assert_not_called()
+
+
+def test_listing_snapshot_of_another_post_fails_only_that_post(monkeypatch):
+    _, _, kwargs = run_collect(monkeypatch)
+    monkeypatch.setattr(web, "read_index", lambda _: ({"18": ("incomplete", RECENT)}, "etag"))
+    monkeypatch.setattr(web, "read_listing", Mock(side_effect=ValueError("식별자가 다릅니다")))
+    merge = Mock()
+    monkeypatch.setattr(web, "merge_index", merge)
+    summary = web.collect_posts(**kwargs)
+    assert summary["failed"] == 1 and "식별자" in summary["reasons"]["18"]
     merge.assert_called_once_with("harufilm-notices", {"18": ("failed", ANY)})
 
 
