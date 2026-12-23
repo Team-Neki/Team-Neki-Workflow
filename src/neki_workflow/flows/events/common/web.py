@@ -256,12 +256,13 @@ def collect_posts(
             continue
         try:
             targets.append((read_listing(source_key, external_id), recorded_at))
-        except ClientError as error:
-            if error.response["Error"]["Code"] != "NoSuchKey":
+        except (ClientError, ValueError) as error:
+            if isinstance(error, ClientError) and error.response["Error"]["Code"] != "NoSuchKey":
                 raise
+            # 목록 원문이 없거나 다른 게시물의 것이면 다시 수집할 시작점이 없다. 실행 전체를 막지 않는다.
             additions[external_id] = ("failed", utc_string(now))
             summary["failed"] += 1
-            reasons[external_id] = "영구 실패: 목록 원문(listing.json)이 없음"
+            reasons[external_id] = f"영구 실패: 목록 원문(listing.json)을 쓸 수 없음: {error}"
             continue
         summary["retried"] += 1
     detailed = 0
@@ -281,9 +282,11 @@ def collect_posts(
             additions[post.external_id] = ("incomplete", incomplete_since)
         else:
             additions[post.external_id] = ("failed", utc_string(datetime.now(timezone.utc)))
+    # 상세가 전부 실패해도 미완료 기록(기한 기준 시각)과 failed·recovered는 먼저 남긴다.
+    # max_posts 실행은 인덱스에 남기지 않는다. 앞쪽 N건만 들어가면 다음 실행이 그 ID에서 멈춰 뒤 게시물을 영영 보지 못한다.
+    if persist and additions and max_posts is None:
+        merge_index(source_key, additions)
     if targets and not detailed:
         raise RuntimeError("상세 수집이 전부 실패했습니다. 저장한 목록 원문을 확인하세요.")
-    if persist and additions:
-        merge_index(source_key, additions)
     logger.info("수집 결과: %s, 사유: %s", summary, reasons)
     return {**summary, "reasons": reasons}

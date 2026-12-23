@@ -21,10 +21,12 @@ def parse_posts(html: str, observed_at: str) -> list[CollectedPost]:
     soup = BeautifulSoup(html, "html.parser")
     posts: dict[str, CollectedPost] = {}
     for link in soup.select("main li > a[href]"):
-        url = checked_url(urljoin(LIST_URL, link["href"]), HOSTS)
+        url = urljoin(LIST_URL, link["href"])
         match = re.fullmatch(r"/notices/(\d+)/?", urlsplit(url).path)
         if match is None:
             continue
+        # 공지 링크만 호스트를 검사한다. 목록 영역의 다른 링크가 목록 전체를 실패시키지 않는다.
+        url = checked_url(url, HOSTS)
         external_id = match.group(1)
         title = link.select_one("p")
         published = link.select_one("time")

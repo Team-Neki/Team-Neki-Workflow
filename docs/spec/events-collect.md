@@ -9,7 +9,7 @@
 - 브랜드별 파일은 `flows/events/collect/<브랜드>.py`. 공통 HTTP·이미지·저장은 events 내부에서 공유.
 - 브랜드는 실행 인자로 받지 않음. 출처 모듈이 `Platform` 값(`tb_brand.code`)을 상수로 두고 원문 `brand_code`에 기록. 운영 `brand_id` 변환은 DB에 반영하는 enrich 책임.
 - 수집 일정은 첫 전체 수집 계획과 함께 정하므로 deployment에 cron을 두지 않음.
-- `max_posts` 지정 시 새 게시물을 목록 앞쪽 일부만 실행(로컬 검증용). 기본값은 제한 없음. 목록 미발견을 삭제로 해석하지 않음.
+- `max_posts` 지정 시 새 게시물을 목록 앞쪽 일부만 실행(로컬 검증용). 이때는 원문은 저장해도 인덱스(`collected.csv`)에 기록하지 않음. 앞쪽 일부만 인덱스에 남으면 다음 실행이 그 ID에서 멈춰 뒤 게시물을 다시 보지 못하기 때문. 저장한 완료 원문은 다음 전체 실행이 외부 요청 없이 `recovered`로 인덱스에 올림. 기본값은 제한 없음. 목록 미발견을 삭제로 해석하지 않음.
 
 ## 수집 상태 인덱스
 
@@ -67,9 +67,9 @@
 ## 구현 위치
 
 - `src/neki_workflow/flows/events/collect/photosignature.py:48` `def photosignature_events(`
-- `src/neki_workflow/flows/events/collect/harufilm.py:43` `def harufilm_events(`
-- `src/neki_workflow/flows/events/common/web.py:193` `def collect_posts(`
-- `src/neki_workflow/flows/events/common/web.py:148` `def collect_post(`
+- `src/neki_workflow/flows/events/collect/harufilm.py:45` `def harufilm_events(`
+- `src/neki_workflow/flows/events/common/web.py:197` `def collect_posts(`
+- `src/neki_workflow/flows/events/common/web.py:150` `def collect_post(`
 - `src/neki_workflow/flows/events/common/storage.py:25` `def put_object(`
 - `src/neki_workflow/flows/events/common/storage.py:49` `def put_listing(`
 - `src/neki_workflow/flows/events/common/storage.py:102` `def read_listing(`
