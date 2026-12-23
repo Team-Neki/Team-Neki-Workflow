@@ -46,16 +46,14 @@ def parse_posts(html: str, observed_at: str) -> list[CollectedPost]:
 
 @flow(name="photosignature-events", log_prints=True)
 def photosignature_events(
-    pages: int = 1, max_posts: int | None = None,
-    persist: bool = True, delay_seconds: float = 1.0,
+    max_posts: int | None = None, persist: bool = True, delay_seconds: float = 1.0,
 ) -> dict[str, int | dict[str, str]]:
-    """지정한 목록 범위의 게시물을 수집한다. 날짜 판정은 enrich에 맡긴다.
+    """새 게시물과 미완료 게시물을 수집한다. 날짜 판정은 enrich에 맡긴다.
 
-    브랜드는 Platform 값으로 기록하고 운영 brand_id 변환은 enrich가 맡는다.
-    persist=False는 S3 쓰기만 끄고 이미지 검증까지 수행한다. pages/max_posts는 실행 범위이며 사이트 전체 수집 완료를 뜻하지 않는다.
+    브랜드는 Platform 값으로 기록하고 운영 brand_id 변환은 enrich가 맡는다. 목록에 고정 게시물이 없다.
+    persist=False는 S3 쓰기만 끄고 이미지 검증까지 수행한다. 인덱스를 읽지 않으므로 max_posts로 범위를 줄인다.
     """
     return collect_posts(
         source_key=SOURCE_KEY, list_url=LIST_URL, source_hosts=HOSTS, image_hosts=HOSTS,
-        parser=parse_posts, detail_selector=".bo_v_con", pages=pages,
-        max_posts=max_posts, persist=persist, delay_seconds=delay_seconds,
+        parser=parse_posts, detail_selector=".bo_v_con", max_posts=max_posts, persist=persist, delay_seconds=delay_seconds,
     )
