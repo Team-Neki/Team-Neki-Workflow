@@ -143,7 +143,7 @@ build가 GitOps staging 이미지 두 참조를 갱신하지만, GitOps의 초�
    staging `prefect-workflow` Secret을 적용합니다.
 3. GitOps staging worker의 `replicas: 1` 변경을 main에 반영하고
    `argocd/apps/prefect-stg.yaml`을 적용합니다. 기존 Application은 자동 동기화합니다.
-4. worker가 뜬 뒤 `hello/hello-local-stg`로 확인합니다. 필요한 스케줄만 켭니다.
+4. worker가 뜬 뒤 `smoke-test/smoke-test-stg`로 확인합니다. 필요한 스케줄만 켭니다.
 
 Server #351은 Batch 이미지 배포 액션의 환경 선택 변경이므로 위 두 PR의 선행
 머지에는 필요하지 않습니다. 검색 색인을 실행하기 전에는 staging `images.env`의
@@ -157,14 +157,14 @@ Batch 이미지와 Secret의 profile/DB 대상을 확인합니다. #351을 나�
 2. merge 뒤 Actions 탭에서 `build` 워크플로가 끝나기를 기다립니다. "Resolve image tag" 단계 출력의 태그를 적어둡니다
 3. Team-Neki-GitOps main에 해당 환경의 `worker.yaml` 이미지 갱신 커밋이 생겼는지 봅니다
 4. 최초 설치에서는 위 활성화 절차를 먼저 마칩니다. 활성화된 worker는 ArgoCD가 동기화하면 롤링됩니다. initContainer 로그에 `이미지:` 줄과 deployment마다 `등록:` 줄이 보이면 등록이 끝난 것입니다. 기존 pause 와 스케줄 active 상태는 등록할 때 함께 반영됩니다
-5. Prefect UI에서 deployment 하나를 열어 job variables의 `image`가 새 태그인지 봅니다. stg 는 `hello/hello-local-stg`, prod 는 `hello/hello-local`을 한 번 실행해 Job 파드가 뜨고 완료되면 끝입니다
+5. Prefect UI에서 deployment 하나를 열어 job variables의 `image`가 새 태그인지 봅니다. stg 는 `smoke-test/smoke-test-stg`, prod 는 `smoke-test/smoke-test`를 한 번 실행해 Job 파드가 뜨고 완료되면 끝입니다
 
 검증·재시작·롤백 전에 대상을 선택합니다. main merge 의 대상은 stg 입니다.
 
-| 환경 | namespace | GitOps 경로 | hello deployment |
+| 환경 | namespace | GitOps 경로 | smoke-test deployment |
 |---|---|---|---|
-| stg | `prefect-stg` | `overlays/prefect-stg/worker.yaml` | `hello/hello-local-stg` |
-| prod | `prefect` | `overlays/prefect/worker.yaml` | `hello/hello-local` |
+| stg | `prefect-stg` | `overlays/prefect-stg/worker.yaml` | `smoke-test/smoke-test-stg` |
+| prod | `prefect` | `overlays/prefect/worker.yaml` | `smoke-test/smoke-test` |
 
 ```bash
 WORKFLOW_NAMESPACE=prefect-stg # prod 는 prefect

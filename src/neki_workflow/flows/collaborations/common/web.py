@@ -141,6 +141,8 @@ def read_detail(post: CollectedPost, html: str, *, selector: str) -> None:
     soup = BeautifulSoup(html, "html.parser")
     content = soup.select_one(selector)
     if content is None:
+        # detail은 상세를 확인한 원문 표시라 비워 두고, 파서를 고친 뒤 다시 파싱할 응답만 따로 남긴다.
+        post.raw_content["detail_unparsed"] = html
         raise ValueError("상세 본문을 찾지 못했습니다. 페이지 구조를 확인하세요.")
     # 선택자가 깨져도 다시 파싱할 수 있게 응답 HTML 전체를 가공 없이 남긴다.
     post.raw_content["detail"] = html
@@ -168,6 +170,8 @@ def collect_post(
         raise
     except (httpx.HTTPError, ValueError) as error:
         logger.warning("%s 상세 수집 실패: %s", post.external_id, error)
+        if persist and "detail_unparsed" in post.raw_content:
+            put_post(post)
         return "incomplete", f"상세 수집 실패: {error}", None
     if persist:
         put_post(post)
@@ -255,6 +259,7 @@ def collect_posts(
         if persist:
             put_listing(post)
         targets.append((post, utc_string(now)))
+    discovered = len(targets)
     for external_id, (status, recorded_at) in sorted(index.items()):
         if status != "incomplete":
             continue
@@ -274,12 +279,13 @@ def collect_posts(
             continue
         summary["retried"] += 1
     detailed = 0
-    for post, incomplete_since in targets:
+    for position, (post, incomplete_since) in enumerate(targets):
         result, reason, completed_at = collect_post(
             post, source_hosts=source_hosts, image_hosts=image_hosts, fetch=fetch, read=read,
             persist=persist, delay_seconds=delay_seconds,
         )
-        detailed += post.raw_content.get("detail") is not None
+        # 파서 깨짐은 이번 목록에서 새로 찾은 게시물로만 판정한다. 재수집 대상은 삭제(404)여도 7일 동안 미완료로 남는다.
+        detailed += position < discovered and post.raw_content.get("detail") is not None
         summary[result] += 1
         if reason:
             reasons[post.external_id] = reason
@@ -290,9 +296,11 @@ def collect_posts(
             additions[post.external_id] = ("incomplete", incomplete_since)
         else:
             additions[post.external_id] = ("failed", utc_string(datetime.now(timezone.utc)))
-    if targets and not detailed:
-        raise RuntimeError("상세 수집이 전부 실패했습니다. 저장한 목록 원문을 확인하세요.")
-    if persist and additions:
+    # 상세가 전부 실패해도 미완료 기록(기한 기준 시각)과 failed·recovered는 먼저 남긴다.
+    # max_posts 실행은 인덱스에 남기지 않는다. 앞쪽 N건만 들어가면 다음 실행이 그 ID에서 멈춰 뒤 게시물을 영영 보지 못한다.
+    if persist and additions and max_posts is None:
         merge_index(source_key, additions)
+    if discovered and not detailed:
+        raise RuntimeError("상세 수집이 전부 실패했습니다. 저장한 목록 원문을 확인하세요.")
     logger.info("수집 결과: %s, 사유: %s", summary, reasons)
     return {**summary, "reasons": reasons}

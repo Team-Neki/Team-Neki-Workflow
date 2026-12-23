@@ -23,7 +23,7 @@ PREFECT_ENV = PREFECT_API_URL=$(API_URL)
 
 .DEFAULT_GOAL := help
 .PHONY: photosignature-collaborations harufilm-collaborations lifefourcuts-collaborations photoism-collaborations photogray-collaborations dontlxxkup-collaborations
-.PHONY: help setup check spec-check hello lifefourcuts photoism dontlxxkup photosignature \
+.PHONY: help setup check spec-check smoke-test lifefourcuts photoism dontlxxkup photosignature \
 	photogray planbstudio picdot monomansion harufilm photolabplus broomstudio \
 	collect enrich stores-sync stores-sync-dry-run test-stores-sync-db search-index legal-dong subway-station localstack localstack-down s3-init s3-ls \
 	serve server deploy build image clean
@@ -52,8 +52,8 @@ check: spec-check ## 임포트와 deployment 수집, spec anchor, 단위 테스�
 spec-check: ## docs/spec 의 구현 anchor 가 코드 줄과 맞는지 확인한다
 	@$(UV) run python spec_check.py
 
-hello: ## hello 워크플로를 실행한다
-	$(UV) run python -c "from neki_workflow.flows.hello import hello; hello()"
+smoke-test: ## 배포 확인용 smoke-test 워크플로를 실행한다
+	$(UV) run python -c "from neki_workflow.flows.smoke_test import smoke_test; smoke_test()"
 
 lifefourcuts: ## 인생네컷 지점을 수집한다 (S3, DATABASE_URL 필요)
 	@$(UV) run python -c "\

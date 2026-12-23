@@ -188,7 +188,7 @@ make
   help            명령 목록을 출력한다
   setup           의존성을 uv.lock 기준으로 설치한다
   check           임포트와 deployment 수집을 확인한다
-  hello           hello 워크플로를 실행한다
+  smoke-test      배포 확인용 smoke-test 워크플로를 실행한다
   lifefourcuts    인생네컷 지점을 수집한다
   photoism        포토이즘 지점을 수집한다
   dontlxxkup      돈룩업 지점을 수집한다
@@ -222,7 +222,7 @@ make setup
 ```
 
 내부적으로 `uv run`을 씁니다. `uv run`은 `.venv`가 없으면 만들고 `uv.lock`에 맞춰
-채운 뒤 실행하므로, 클론 직후 `make hello`를 바로 실행해도 동작합니다.
+채운 뒤 실행하므로, 클론 직후 `make smoke-test`를 바로 실행해도 동작합니다.
 
 **`uv.lock`은 반드시 커밋된 것을 그대로 씁니다.** 지우고 다시 만들면 팀원마다 다른
 버전이 설치되어 로컬에서만 재현되는 문제가 생깁니다.
@@ -286,7 +286,7 @@ make s3-ls
 서버 없이 flow만 돌려볼 때 씁니다.
 
 ```bash
-make hello
+make smoke-test
 make lifefourcuts
 make photoism
 make dontlxxkup
