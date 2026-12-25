@@ -5,20 +5,19 @@
 ## 디렉토리 구조
 
 도메인별로 워크플로와 배포 설정을 묶습니다. 지점은 `stores` 아래에서
-collect, enrich, sync 로 나눕니다. 브랜드별 지점 수집기는 collect 아래에 둡니다.
+collect, enrich 로 나눕니다. 브랜드별 지점 수집기는 collect 아래에 둡니다.
 로컬은 `uv sync`의 editable 설치로, 운영 이미지는 `PYTHONPATH=/opt/prefect/src`로
 `neki_workflow` 패키지를 찾습니다.
 
 ```text
 src/neki_workflow/
   deployments/
-    stores/               지점 배포 설정: collect, 브랜드별 단독 실행, enrich, sync
+    stores/               지점 배포 설정: collect, 브랜드별 단독 실행, enrich
     search_index.py       검색 색인 배포 설정
   flows/
     stores/
       collect/             지점 수집 총괄과 브랜드별 수집기
       enrich/              법정동 보강
-      sync/                지점 마스터 동기화
       common/              지점 스키마·적재·수집 공통 코드
     search_index/          검색 색인 Job 실행
     common/                도메인 공통 DB 연결·알림
@@ -99,14 +98,6 @@ Postgres `tb_photo_booth_enriched` 세대로 남깁니다. 좌표가 직전 세�
 색인은 별도 flow `search-index` 가 띄웁니다. 서버 batch 의 `searchIndexJob` 을
 k8s Job 으로 만들고 종료 코드를 flow 결과로 삼습니다. 정책은
 `docs/spec/search-index.md` 가 정본입니다.
-
-`stores-sync`는 enrich 현재 세대를 지점 마스터에 증분 반영하는 수동 flow입니다.
-`(platform, idx)`로 같은 지점을 갱신하며 `locationId`, 관리자 보정과 노출 설정을
-유지합니다. 서버 Flyway V34 적용이 선행되어야 합니다. `make stores-sync-dry-run`은
-쓰기 없이 예상 건수를 확인하고, `make stores-sync`는 실제 반영합니다.
-정책과 어드민/색인 연결 계약은 [지점 동기화 정책](docs/spec/stores-sync.md)에 있습니다.
-현재 검색 색인은 여전히 enrich를 직접 읽습니다. 단일 지점 원천으로의 서버 전환과
-기존 카카오 수집 중지 전에는 정기 실행하지 않습니다.
 
 ## 네이밍 규약
 
