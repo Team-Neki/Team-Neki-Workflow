@@ -12,6 +12,7 @@
 
 | 작업 대상 | 먼저 읽을 문서 |
 |---|---|
+| 브랜드 소식 수집(events) | `docs/spec/events-collect.md`, `docs/lld/events-web-collect.md`(CSV 완료 인덱스) |
 | 지점 수집(collect) | `docs/spec/collect-pipeline.md`, `docs/lld/pipeline-notes.md`의 수집 절 |
 | 지점 보강(enrich) | `docs/spec/enrich-pipeline.md`, `docs/lld/pipeline-notes.md`의 보강 절 |
 | 검색 색인(search-index) | `docs/spec/search-index.md`, `docs/lld/pipeline-notes.md`의 검색 색인 절 |
@@ -21,5 +22,6 @@
 | 실행 모델 | `docs/hld/prefect-execution.md` |
 | 배포·스케줄·로컬 UI | `docs/runbook/prefect-local.md`, `docs/runbook.md` |
 | 변경 검증 | `docs/runbook/verification.md`; 수집 검증은 `docs/spec/collect-pipeline.md`의 변경 검증 절 |
+| PR 작성 | `docs/conventions/pull-request.md`. PR을 만들거나 제목·본문을 고치기 전에 읽음 |
 
 정책과 구현 메모가 다르면 spec을 따릅니다.
