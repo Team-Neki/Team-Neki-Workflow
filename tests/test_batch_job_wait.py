@@ -1,7 +1,6 @@
-"""검색 색인 대기는 Pod 생성 여부와 무관하게 실제 경과 시간으로 제한한다."""
+"""batch Job 대기는 Pod 생성 여부와 무관하게 실제 경과 시간으로 제한한다."""
 
 import asyncio
-from datetime import date
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -9,13 +8,13 @@ import pytest
 import prefect_kubernetes.jobs as kubernetes_jobs
 from prefect_kubernetes.jobs import KubernetesJob, KubernetesJobRun
 
-from neki_workflow.flows.search_index import job
+from neki_workflow.flows.common import batch_job as job
 
 
 def test_no_pods_wait_times_out_and_is_cancelled(monkeypatch):
     """라이브러리의 active 없는 분기를 실제로 돌려 취소까지 확인한다."""
     definition = KubernetesJob(
-        v1_job=job.manifest("image", date(2026, 9, 27), run_at="2026-09-27_053000"),
+        v1_job=job.manifest("image", "search-index", ["--x"], run_at="2026-09-27_053000"),
         timeout_seconds=1800,
         delete_after_completion=False,
     )
@@ -92,7 +91,7 @@ def test_task_timeout_fails_without_deleting_job(tmp_path, monkeypatch):
     monkeypatch.setattr(job, "get_run_logger", Mock)
     monkeypatch.setattr(job, "TIMEOUT_SECONDS", 0)
     with pytest.raises(TimeoutError):
-        job.run_search_index.fn(date(2026, 9, 27), run_at="2026-09-27_053000")
+        job.run_batch_job("search-index", ["--x"], run_at="2026-09-27_053000")
     assert factory.call_args.kwargs["delete_after_completion"] is False
     assert factory.call_args.kwargs["namespace"] == "prefect-stg"
     assert factory.call_args.kwargs["v1_job"]["metadata"]["namespace"] == "prefect-stg"
