@@ -4,8 +4,6 @@ import re
 
 from neki_workflow.deployments.dictionary_publish import build
 from neki_workflow.flows.common.batch_job import manifest
-from neki_workflow.flows.common.discord import notify_failure
-from neki_workflow.flows.dictionary_publish import dictionary_publish
 from neki_workflow.flows.dictionary_publish.job import args
 
 
@@ -29,8 +27,3 @@ def test_deployment_runs_every_two_hours_and_serial():
     assert deployment.concurrency_limit == 1
     assert deployment.schedules[0].schedule.cron == "0 */2 * * *"
     assert deployment.schedules[0].schedule.timezone == "Asia/Seoul"
-
-
-def test_failure_and_crash_are_reported_to_discord():
-    assert dictionary_publish.on_failure_hooks == [notify_failure]
-    assert dictionary_publish.on_crashed_hooks == [notify_failure]

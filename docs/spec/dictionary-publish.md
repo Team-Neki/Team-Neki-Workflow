@@ -29,7 +29,7 @@ S3 를 기다리는 동안 admin-api 의 요청 쓰레드와 DB 커넥션을 잡
 - 동시 실행은 `concurrency_limit=1` 로 줄 세움. 버튼과 스케줄이 겹치면 나중 것이 기다림.
   서버 잡도 발행 설정 행 락으로 줄 서므로 이것은 Job 파드를 겹쳐 띄우지 않기 위한 것임
 
-구현 : `src/neki_workflow/flows/dictionary_publish/flow.py:31` `def dictionary_publish`,
+구현 : `src/neki_workflow/flows/dictionary_publish/flow.py:25` `def dictionary_publish`,
 `src/neki_workflow/deployments/dictionary_publish.py:25` `concurrency_limit=1,`,
 `src/neki_workflow/deployments/dictionary_publish.py:26` `schedule=Cron("0 */2 * * *"`
 
@@ -45,14 +45,15 @@ S3 를 기다리는 동안 admin-api 의 요청 쓰레드와 DB 커넥션을 잡
 - Job 이름 : `dictionary-publish-<실행 시각>-<UUID hex>`. 앞부분이 길어 UUID 를 잘라
   전체를 63자로 맞춤
 - 업로드 실패는 서버가 `FAILURE` 이력을 커밋한 뒤 잡을 실패로 끝내므로 flow 도 실패함
-- flow 가 실패하거나 죽으면 Discord 로 알림(`notify_failure`). 어드민 버튼은 요청만 접수하고, 없는 버전이나
-  잡 기동 실패는 발행 이력에도 남지 않아 이 알림이 유일한 신호임. 성공은 알리지 않음
+- 실패 알림은 Prefect Automation `batch-failed-to-discord` 가 `#error-noti` 로 보냄. 모든 flow run 의 Failed 와
+  Crashed 를 잡으므로 flow 에 훅을 달지 않음(달면 같은 실패가 두 번 올라옴). 없는 버전이나 잡 기동 실패는 발행
+  이력에 남지 않아 이 알림이 유일한 신호임. 웹훅은 Prefect 블록 `discord-batch-alert` 에 있고 Grafana 에러 알림과
+  같은 것을 씀. 웹훅을 지우거나 바꾸면 이 블록도 바꿔야 하며, 끊겨도 Prefect 화면에는 드러나지 않음
 
 구현 : `src/neki_workflow/flows/dictionary_publish/job.py:15` `def args`,
 `src/neki_workflow/flows/dictionary_publish/job.py:23` `version={version}`,
 `src/neki_workflow/flows/dictionary_publish/job.py:25` `actorId={actor_id}`,
-`src/neki_workflow/flows/common/batch_job.py:45` `NAME_LENGTH = 63`,
-`src/neki_workflow/flows/dictionary_publish/flow.py:28` `on_failure=[notify_failure]`
+`src/neki_workflow/flows/common/batch_job.py:45` `NAME_LENGTH = 63`
 
 ## 외부 의존과 장애
 

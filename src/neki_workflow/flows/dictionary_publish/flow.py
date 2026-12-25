@@ -8,8 +8,8 @@
   같은 내용으로 있는지 보고 없거나 다르면 다시 올린다
 
 결과(성공·실패)는 서버가 발행 이력(TB_PUBLICATION_HISTORY)에 남기고, 업로드가
-실패하면 잡이 실패해 이 flow 도 실패하고 Discord 로 알린다. 없는 버전이나 잡 기동
-실패는 발행 이력에도 남지 않아 이 알림이 유일한 신호다. NEKI_BATCH_IMAGE 가 없으면 경고만 남기고
+실패하면 잡이 실패해 이 flow 도 실패한다. 실패 알림은 Prefect Automation
+(batch-failed-to-discord)이 보내므로 여기서 훅을 달지 않는다. NEKI_BATCH_IMAGE 가 없으면 경고만 남기고
 끝난다.
 """
 
@@ -17,17 +17,11 @@ from typing import Any
 
 from prefect import flow, get_run_logger
 
-from neki_workflow.flows.common.discord import notify_failure
 from neki_workflow.flows.dictionary_publish.job import run_dictionary_publish
 from neki_workflow.flows.stores.common.storage import run_at
 
 
-@flow(
-    name="dictionary-publish",
-    log_prints=True,
-    on_failure=[notify_failure],
-    on_crashed=[notify_failure],
-)
+@flow(name="dictionary-publish", log_prints=True)
 def dictionary_publish(version: int | None = None, actor_id: int | None = None) -> dict[str, Any]:
     """발행 Job 을 띄우고 완료를 기다린다. Job 이 실패하면 flow 도 실패한다.
 
