@@ -2,7 +2,7 @@
 
 ## 구조
 
-도메인 아래에 워크플로를 둡니다. 지점은 `stores` 아래 collect, enrich, sync 로
+도메인 아래에 워크플로를 둡니다. 지점은 `stores` 아래 collect, enrich 로
 나누고 브랜드별 수집기는 collect 바로 아래 `<브랜드>.py`에 둡니다. 별도 task
 모듈은 `<브랜드>_stores.py`로 구분하며 브랜드별 하위 폴더는 만들지 않습니다.
 배포 설정은 별도로 모읍니다.
@@ -14,7 +14,6 @@ src/neki_workflow/
       collect.py           정기 수집 스케줄
       photoism.py          브랜드 단독 실행 설정
       enrich.py
-      sync.py
     search_index.py
     dictionary_publish.py
   flows/
@@ -25,7 +24,6 @@ src/neki_workflow/
         photosignature.py
         photosignature_stores.py  브랜드별 수집 task
       enrich/              법정동 보강
-      sync/                지점 마스터 동기화
       common/              지점 스키마·S3 적재·manifest·수집 공통 코드
     collaborations/
       collect/             브랜드 소식: 웹 게시판(photosignature), Instagram(lifefourcuts, photoism, photogray, dontlxxkup, harufilm)
