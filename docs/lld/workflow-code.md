@@ -16,6 +16,7 @@ src/neki_workflow/
       enrich.py
       sync.py
     search_index.py
+    dictionary_publish.py
   flows/
     stores/
       collect/             지점 수집 총괄
@@ -31,7 +32,8 @@ src/neki_workflow/
       common/              원문 스키마·HTTP·이미지 검증·S3 저장, instagram.py(브라우저 수집)
       enrich/              완료 원문을 WebP 변환해 앱 DB tb_collaboration 에 반영
     search_index/          서버 색인 Job 실행
-    common/                도메인 공통 DB 연결·알림
+    dictionary_publish/    서버 사전 발행 Job 실행
+    common/                도메인 공통 DB 연결·알림·서버 batch Job 실행
 aws/config                로컬 개발용 AWS 프로파일
 compose.yaml              로컬 S3 (LocalStack)
 Dockerfile                운영 이미지. worker 와 flow run 이 같이 씀

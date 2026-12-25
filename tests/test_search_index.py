@@ -6,8 +6,13 @@ import re
 import pytest
 
 from neki_workflow.deployments.search_index import build
-from neki_workflow.flows.search_index import job
-from neki_workflow.flows.search_index.job import RESOURCES, TIMEOUT_SECONDS, manifest
+from neki_workflow.flows.common import batch_job as job
+from neki_workflow.flows.common.batch_job import RESOURCES, TIMEOUT_SECONDS
+from neki_workflow.flows.search_index.job import args
+
+
+def manifest(image, cycle, *, run_at):
+    return job.manifest(image, "search-index", args(cycle), run_at=run_at)
 
 
 def test_manifest_name_is_a_valid_k8s_name_and_args_follow_the_contract():

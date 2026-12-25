@@ -74,11 +74,16 @@ flow 실패입니다. 환경변수가 없으면 경고 후 끝납니다. 로컬�
 - flow run 파드는 SA `prefect-worker`. base job template 기본값이라 deployment 는
   지정하지 않음. Role 이 jobs 생성과 pods/log 조회를 허용함
 
-구현 : `src/neki_workflow/flows/search_index/job.py:38` `IMAGE_ENV`,
-`src/neki_workflow/flows/search_index/job.py:61` `RESOURCES`,
-`src/neki_workflow/flows/search_index/job.py:77` `def manifest`,
-`src/neki_workflow/flows/search_index/job.py:144` `async def _wait_for_completion`,
-`src/neki_workflow/flows/search_index/job.py:151` `def run_search_index`
+Job 을 띄우고 기다리는 코드는 사전 발행(`docs/spec/dictionary-publish.md`)과 같이 쓰는
+`flows/common/batch_job.py` 에 있고, 색인은 인자만 정합니다.
+
+구현 : `src/neki_workflow/flows/common/batch_job.py:31` `IMAGE_ENV`,
+`src/neki_workflow/flows/common/batch_job.py:55` `RESOURCES`,
+`src/neki_workflow/flows/common/batch_job.py:71` `def manifest`,
+`src/neki_workflow/flows/common/batch_job.py:142` `async def _wait_for_completion`,
+`src/neki_workflow/flows/common/batch_job.py:148` `def run_batch_job`,
+`src/neki_workflow/flows/search_index/job.py:22` `def args`,
+`src/neki_workflow/flows/search_index/job.py:28` `def run_search_index`
 
 ## 외부 의존과 장애
 
