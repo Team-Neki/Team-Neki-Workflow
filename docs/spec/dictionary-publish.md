@@ -29,7 +29,7 @@ S3 를 기다리는 동안 admin-api 의 요청 쓰레드와 DB 커넥션을 잡
 - 동시 실행은 `concurrency_limit=1` 로 줄 세움. 버튼과 스케줄이 겹치면 나중 것이 기다림.
   서버 잡도 발행 설정 행 락으로 줄 서므로 이것은 Job 파드를 겹쳐 띄우지 않기 위한 것임
 
-구현 : `src/neki_workflow/flows/dictionary_publish/flow.py:24` `def dictionary_publish`,
+구현 : `src/neki_workflow/flows/dictionary_publish/flow.py:31` `def dictionary_publish`,
 `src/neki_workflow/deployments/dictionary_publish.py:25` `concurrency_limit=1,`,
 `src/neki_workflow/deployments/dictionary_publish.py:26` `schedule=Cron("0 */2 * * *"`
 
@@ -45,11 +45,14 @@ S3 를 기다리는 동안 admin-api 의 요청 쓰레드와 DB 커넥션을 잡
 - Job 이름 : `dictionary-publish-<실행 시각>-<UUID hex>`. 앞부분이 길어 UUID 를 잘라
   전체를 63자로 맞춤
 - 업로드 실패는 서버가 `FAILURE` 이력을 커밋한 뒤 잡을 실패로 끝내므로 flow 도 실패함
+- flow 가 실패하거나 죽으면 Discord 로 알림(`notify_failure`). 어드민 버튼은 요청만 접수하고, 없는 버전이나
+  잡 기동 실패는 발행 이력에도 남지 않아 이 알림이 유일한 신호임. 성공은 알리지 않음
 
 구현 : `src/neki_workflow/flows/dictionary_publish/job.py:15` `def args`,
 `src/neki_workflow/flows/dictionary_publish/job.py:23` `version={version}`,
 `src/neki_workflow/flows/dictionary_publish/job.py:25` `actorId={actor_id}`,
-`src/neki_workflow/flows/common/batch_job.py:45` `NAME_LENGTH = 63`
+`src/neki_workflow/flows/common/batch_job.py:45` `NAME_LENGTH = 63`,
+`src/neki_workflow/flows/dictionary_publish/flow.py:28` `on_failure=[notify_failure]`
 
 ## 외부 의존과 장애
 
@@ -60,6 +63,16 @@ S3 를 기다리는 동안 admin-api 의 요청 쓰레드와 DB 커넥션을 잡
 | S3 업로드 실패 | 서버가 `FAILURE` 이력을 남기고 flow 실패. 활성 버전은 그대로 |
 | S3 HEAD 권한 오류 (스케줄) | 올리지 않고 이력 없이 flow 실패 |
 | 없는 버전 | flow 실패. 이력 없음 |
+
+## 배포 순서
+
+main 머지는 staging 만 배포합니다. prod 는 수동으로 배포해야 deployment 가 등록됩니다.
+
+1. 서버 `deploy-batch.yml` 을 stg, prod 로 실행해 batch 이미지에 `dictionaryPublishJob` 을 넣음
+2. Workflow 를 main 에 머지함 (staging 자동 배포)
+3. `build.yml` 을 `environment=prod` 로 실행하고 `dictionary-publish/dictionary-publish` 등록을 확인함
+4. admin-api 를 배포함. 3 보다 먼저 나가면 발행 버튼이 503 `D-24` 이고, admin-api 에 있던 정합
+   스케줄러도 빠져 정합 맞추기가 멈춤
 
 ## 변경 검증
 
