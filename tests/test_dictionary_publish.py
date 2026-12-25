@@ -21,9 +21,9 @@ def test_long_prefix_job_name_still_fits_k8s_limit():
     assert m["spec"]["template"]["spec"]["containers"][0]["args"] == args(1, None)
 
 
-def test_deployment_is_hourly_and_serial():
+def test_deployment_runs_every_two_hours_and_serial():
     deployment = build()
     assert (deployment.flow_name, deployment.name) == ("dictionary-publish", "dictionary-publish")
     assert deployment.concurrency_limit == 1
-    assert deployment.schedules[0].schedule.cron == "0 * * * *"
+    assert deployment.schedules[0].schedule.cron == "0 */2 * * *"
     assert deployment.schedules[0].schedule.timezone == "Asia/Seoul"

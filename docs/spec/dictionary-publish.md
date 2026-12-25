@@ -21,7 +21,7 @@ S3 를 기다리는 동안 admin-api 의 요청 쓰레드와 DB 커넥션을 잡
   deployment 에 `version`, `actor_id` 를 넣어 flow run 을 만듦. deployment 이름을 바꾸면
   서버의 `PrefectPublicationRunner` 도 같이 바꿔야 함. admin-api 는 prod 에만 있어
   `-stg` deployment 는 버튼으로 불리지 않음
-- 스케줄 : 매시 정각 KST (`Cron("0 * * * *", timezone="Asia/Seoul")`), 인자 없음. 서버 잡이
+- 스케줄 : 2시간마다, 짝수 시 정각 KST (`Cron("0 */2 * * *", timezone="Asia/Seoul")`), 인자 없음. 서버 잡이
   어드민의 발행 설정(켜짐, 주기)을 보고 활성 버전이 S3 에 같은 내용으로 없을 때만 다시 올림.
   꺼져 있거나 주기가 안 됐으면 아무것도 하지 않고 성공함
 - 수동 실행 : UI 실행 버튼에 `version` 을 넣으면 그 버전을 발행(활성보다 낮으면 롤백).
@@ -31,7 +31,7 @@ S3 를 기다리는 동안 admin-api 의 요청 쓰레드와 DB 커넥션을 잡
 
 구현 : `src/neki_workflow/flows/dictionary_publish/flow.py:24` `def dictionary_publish`,
 `src/neki_workflow/deployments/dictionary_publish.py:25` `concurrency_limit=1,`,
-`src/neki_workflow/deployments/dictionary_publish.py:26` `schedule=Cron("0 * * * *"`
+`src/neki_workflow/deployments/dictionary_publish.py:26` `schedule=Cron("0 */2 * * *"`
 
 ## Job 계약
 
