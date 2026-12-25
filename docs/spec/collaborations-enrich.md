@@ -24,12 +24,12 @@
 - 입력 원문은 게시물 폴더의 `post.json`(완료 원문)과 `listing.json`(목록 원문) 둘
 - ADR은 단계별 원문 중 상세가 있는 것의 observed_at 최대를 기준으로 삼고 미확보 이미지를 이전 원문에서 보완하도록 정했음. HLD 2.1이 "이미지를 모두 확보한 게시물만 반영"으로 바꾸면서 반영 대상은 이미지까지 모두 저장한 관측이 있는 게시물뿐이고, collect는 그런 관측에서만 `post.json`을 만들며 `complete`는 다시 수집하지 않으므로 `post.json`이 곧 마지막 관측임. 그래서 단계별 원문을 나열하지 않고 `post.json`을 읽음
 - 이 선택으로 빠지는 경우 둘: 서로 다른 관측의 이미지를 합쳐야만 완성되는 게시물(재수집은 이미지를 처음부터 다시 받고, Instagram은 이미지 URL이 서명돼 관측마다 달라 source_url 보완이 성립하지 않음), 같은 게시물을 동시에 수집해 `post.json`보다 늦은 관측이 생긴 경우(먼저 저장된 `post.json`을 씀)
-- `post.json`은 조건부 생성이라 바뀌지 않지만, 규칙이 바뀌었을 수 있으므로 이미 반영된 게시물도 매 실행 다시 읽어 가공함. 이미지 변환도 매번 하며, 변환본 업로드는 같은 키가 있으면 건너뜀
+- `post.json`은 조건부 생성이라 바뀌지 않지만, 규칙이 바뀌었을 수 있으므로 이미 반영된 게시물도 매 실행 다시 읽어 가공함. 이미지는 이미 변환한 것을 건너뜀(아래 이미지 절)
 - `post.json`의 `image_list_complete`가 true가 아니거나 `s3_key`·`sha256`이 빠진 이미지가 있으면 그 게시물은 실패
 - 이미지가 0장인 게시물은 반영하지 않음(`no_images`). HLD 2.1 "0장이면 반영하지 않음"
 
-구현 : `src/neki_workflow/flows/collaborations/enrich/flow.py:147` `complete = sorted(`,
-`src/neki_workflow/flows/collaborations/enrich/flow.py:119` `if not post.images:`
+구현 : `src/neki_workflow/flows/collaborations/enrich/flow.py:169` `complete = sorted(`,
+`src/neki_workflow/flows/collaborations/enrich/flow.py:135` `if not post.images:`
 
 ## Instagram 고정 게시물 제외
 
@@ -38,7 +38,7 @@
 - BACKEND-326 전에 수집된 고정 게시물이 원문 저장소에 남아 있어서 필요함. 2026-12-23 staging 기준 13건: 포토그레이 DRgx-xAEgMm, DfjbUaHklQX, DgXCIWGEsaw / 포토이즘 DdiQlJAo2oF, DgZEo3AkykU, DgopUJAjR8e / 인생네컷 Db7zAdthMPW / 하루필름 DeJPDZvlF25, DeJPH6DFB_Y, DeJPMi3FG4r, DegCeYbGVqX, DegCi0SGUJa, DegCm1ZmZ2e
 - 판정 규칙의 한계(3일 여유)는 collect 문서의 Instagram 절과 같음. 이미 반영된 행을 고정으로 바꿔 지우지는 않음
 
-구현 : `src/neki_workflow/flows/collaborations/enrich/flow.py:65` `def is_pinned(`,
+구현 : `src/neki_workflow/flows/collaborations/enrich/flow.py:66` `def is_pinned(`,
 `src/neki_workflow/flows/collaborations/common/instagram.py:113` `def profile_nodes(`
 
 ## 제목·운영 기간 추출
@@ -80,12 +80,12 @@
 - 시각은 모두 시간대 없는 `TIMESTAMP`에 KST 벽시계. 원문의 UTC ISO 문자열을 KST로 바꾸고 시간대를 뗌
 - 브랜드와 출처 유형은 출처의 첫 완료 게시물 `listing.json`에서 정하고, 게시물마다 `listing.json`·`post.json`의 식별자·브랜드·유형이 같은지 확인. 다르면 그 게시물 실패
 
-구현 : `src/neki_workflow/flows/collaborations/enrich/flow.py:30` `SOURCE_TYPES = `,
-`src/neki_workflow/flows/collaborations/enrich/flow.py:43` `def to_kst(`,
-`src/neki_workflow/flows/collaborations/enrich/flow.py:48` `def published_on(`,
-`src/neki_workflow/flows/collaborations/enrich/flow.py:61` `def excerpt(`,
-`src/neki_workflow/flows/collaborations/enrich/flow.py:155` `probe = `,
-`src/neki_workflow/flows/collaborations/enrich/flow.py:114` `for saved in (listing, post):`
+구현 : `src/neki_workflow/flows/collaborations/enrich/flow.py:31` `SOURCE_TYPES = `,
+`src/neki_workflow/flows/collaborations/enrich/flow.py:44` `def to_kst(`,
+`src/neki_workflow/flows/collaborations/enrich/flow.py:49` `def published_on(`,
+`src/neki_workflow/flows/collaborations/enrich/flow.py:62` `def excerpt(`,
+`src/neki_workflow/flows/collaborations/enrich/flow.py:177` `probe = `,
+`src/neki_workflow/flows/collaborations/enrich/flow.py:130` `for saved in (listing, post):`
 
 ## 이미지 변환과 서비스 미디어 버킷
 
@@ -94,13 +94,17 @@
 - 팔레트·CMYK 등은 투명 정보가 있으면 RGBA, 없으면 RGB로 바꿔 저장
 - 움직이는 GIF는 모든 프레임을 담은 animated WebP. 프레임별 변환은 Pillow WebP 저장(`save_all`)이 함
 - 키는 `collaboration/<원본 sha256>-q80.webp`. 원본 해시와 변환 설정만으로 정해져 재실행해도 같고, 설정을 바꾸면 새 키. 조건부 생성(If-None-Match)으로 같은 키가 있으면 건너뜀
+- 이미 변환한 이미지는 원본을 읽지 않음. 실행 시작 때 미디어 버킷의 `collaboration/` 키 목록과 DB 이미지 행의 크기(`storage_key` → `width`·`height`)를 한 번 읽고, 둘 다 있는 키는 그 크기를 씀. 버킷에서 지워졌거나 DB에 크기가 없는 키는 그 이미지만 원본에서 다시 변환해 같은 키로 올림. 원문 저장소의 원본까지 없으면 그 게시물은 실패. `persist=False`는 전부 변환
+- 같은 키를 다시 만들지 않으므로(조건부 생성도 같음) 회전·투명도·움직이는 이미지 처리처럼 변환 결과가 바뀌는 수정은 키 접미사를 바꿔 새 키로 전부 다시 변환함. 옛 키 객체는 참조 없이 남음
 - 버킷은 서버 `aws.s3.bucket`(Team-Neki-Server `modules/aws/src/main/resources/application-s3.yaml`)과 같은 서비스 미디어 버킷. staging `yapp-neki-staging-ap-northeast-2`, prod `yapp-neki-ap-northeast-2`. Workflow는 `MEDIA_S3_BUCKET`으로 받음
 - 서버는 `TB_MEDIA`·포즈처럼 `storage_key`를 `<server.url>/file/image/<key>`로 내려주고 `FileController`가 같은 버킷에서 키 그대로 읽어 확장자로 Content-Type(`image/webp`)을 정함. prefix 제한이 없어 `collaboration/`도 그대로 서빙됨. mock API(BACKEND-320)가 쓰는 `collaboration/mock/`과 같은 prefix이고 해시 이름이라 겹치지 않음
 - 변환본은 실행 사이에 지우지 않음. 원본 바이너리는 원문 저장소에만 둠
 
-구현 : `src/neki_workflow/flows/collaborations/enrich/flow.py:78` `def to_webp(`,
-`src/neki_workflow/flows/collaborations/enrich/flow.py:73` `def media_key(`,
-`src/neki_workflow/flows/collaborations/enrich/flow.py:26` `MEDIA_BUCKET_ENV`,
+구현 : `src/neki_workflow/flows/collaborations/enrich/flow.py:80` `def to_webp(`,
+`src/neki_workflow/flows/collaborations/enrich/flow.py:97` `def converted_images(`,
+`src/neki_workflow/flows/collaborations/enrich/table.py:58` `def image_sizes(`,
+`src/neki_workflow/flows/collaborations/enrich/flow.py:74` `def media_key(`,
+`src/neki_workflow/flows/collaborations/enrich/flow.py:27` `MEDIA_BUCKET_ENV`,
 `src/neki_workflow/flows/collaborations/common/storage.py:25` `def put_object(`
 
 ## DB 반영
@@ -113,9 +117,9 @@
 
 구현 : `src/neki_workflow/flows/collaborations/enrich/table.py:10` `UPSERT = `,
 `src/neki_workflow/flows/collaborations/enrich/table.py:28` `WHERE current.source_observed_at <= EXCLUDED.source_observed_at`,
-`src/neki_workflow/flows/collaborations/enrich/table.py:58` `def reflect(`,
+`src/neki_workflow/flows/collaborations/enrich/table.py:68` `def reflect(`,
 `src/neki_workflow/flows/collaborations/enrich/table.py:38` `def read_state(`,
-`src/neki_workflow/flows/collaborations/enrich/flow.py:191` `brands, ready = table.read_state()`
+`src/neki_workflow/flows/collaborations/enrich/flow.py:213` `brands, ready = table.read_state()`
 
 ## 실패 처리
 
@@ -129,8 +133,8 @@
 - 게시물·출처 실패가 하나라도 있으면 나머지를 끝까지 처리한 뒤 실행을 실패로 끝냄. 결과는 flow 로그에 남고 기존 Prefect 실패 Discord 알림으로 드러남
 - 입력이 없다는 이유로 행을 지우거나 숨기지 않음
 
-구현 : `src/neki_workflow/flows/collaborations/enrich/flow.py:143` `def enrich_source(`,
-`src/neki_workflow/flows/collaborations/enrich/flow.py:105` `def reflect_post(`
+구현 : `src/neki_workflow/flows/collaborations/enrich/flow.py:162` `def enrich_source(`,
+`src/neki_workflow/flows/collaborations/enrich/flow.py:121` `def reflect_post(`
 
 ## 실행
 
@@ -139,9 +143,9 @@
 - 반환값은 출처별 `complete`, `not_complete`, `reflected`, `pinned`, `no_images`, `older`, `failed`와 실패 사유(`failures`). `persist=False`의 `reflected`는 반영 예정 건수
 - 필요한 환경변수: `S3_BUCKET`(원문 읽기), `MEDIA_S3_BUCKET`(서비스 미디어 버킷 쓰기), `DATABASE_URL`. AWS 자격 증명은 boto3 기본 체인으로 원문 버킷 읽기와 미디어 버킷 `PutObject` 권한이 있어야 함
 
-구현 : `src/neki_workflow/flows/collaborations/enrich/flow.py:182` `def collaborations_enrich(`,
+구현 : `src/neki_workflow/flows/collaborations/enrich/flow.py:204` `def collaborations_enrich(`,
 `src/neki_workflow/deployments/collaborations/enrich.py:8` `def build(`,
-`src/neki_workflow/flows/collaborations/enrich/flow.py:25` `WEBP_QUALITY = 80`
+`src/neki_workflow/flows/collaborations/enrich/flow.py:26` `WEBP_QUALITY = 80`
 
 ## 변경 검증
 

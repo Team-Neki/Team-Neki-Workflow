@@ -6,6 +6,7 @@
 import os
 from datetime import date, datetime
 from io import BytesIO
+from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -71,7 +72,8 @@ def is_pinned(listing: CollectedPost) -> bool:
 
 
 def media_key(sha256: str) -> str:
-    """원본 해시와 변환 설정만으로 정해진다. 설정을 바꾸면 새 키가 된다."""
+    """원본 해시와 변환 설정만으로 정해진다. 같은 키의 변환본은 다시 만들지 않으므로(converted_images),
+    회전·투명도·움직이는 이미지 처리처럼 변환 결과가 바뀌는 수정은 이 접미사를 바꿔 새 키로 전부 다시 변환한다."""
     return f"{MEDIA_PREFIX}/{sha256}-q{WEBP_QUALITY}.webp"
 
 
@@ -92,6 +94,20 @@ def to_webp(data: bytes) -> tuple[bytes, int, int]:
         return output.getvalue(), frame.width, frame.height
 
 
+def converted_images(target: str | None) -> dict[str, tuple[int, int]]:
+    """이미 변환한 키와 크기. 미디어 버킷에 객체가 있고 DB에 크기가 남은 키만 고른다.
+
+    버킷에서 지워졌거나 DB에 크기가 없으면 그 이미지만 원본에서 다시 변환한다. persist=False는 비워 전부 변환한다.
+    """
+    if target is None:
+        return {}
+    pages = boto3.Session().client("s3").get_paginator("list_objects_v2").paginate(
+        Bucket=target, Prefix=f"{MEDIA_PREFIX}/"
+    )
+    stored = {item["Key"] for page in pages for item in page.get("Contents", [])}
+    return {key: size for key, size in table.image_sizes().items() if key in stored}
+
+
 def read_raw(key: str) -> bytes:
     return boto3.Session().client("s3").get_object(Bucket=bucket(), Key=key)["Body"].read()
 
@@ -104,7 +120,7 @@ def list_sources() -> list[str]:
 @task(retries=2, retry_delay_seconds=[5, 30], retry_condition_fn=retry_storage)
 def reflect_post(
     source_key: str, external_id: str, *, brand_code: str, brand_id: int, source_type: str,
-    persist: bool, target: str | None,
+    persist: bool, target: str | None, converted: Mapping[str, tuple[int, int]] | None = None,
 ) -> str:
     """게시물 하나를 반영하고 결과(reflected, pinned, no_images, older)를 돌려준다."""
     listing = read_listing.fn(source_key, external_id)
@@ -122,10 +138,13 @@ def reflect_post(
         raise ValueError("완료 원문에 확보하지 못한 이미지가 있습니다.")
     images: list[tuple[str, int, int]] = []
     for image in post.images:
-        data, width, height = to_webp(read_raw(image.s3_key))
         key = media_key(image.sha256)
-        if persist:
-            put_object(data, key=key, content_type="image/webp", target=target)
+        if converted and key in converted:
+            width, height = converted[key]
+        else:
+            data, width, height = to_webp(read_raw(image.s3_key))
+            if persist:
+                put_object(data, key=key, content_type="image/webp", target=target)
         images.append((key, width, height))
     published = published_on(post)
     start_on, end_on = extract.period(post, published)
@@ -140,7 +159,10 @@ def reflect_post(
     return "reflected" if table.reflect(row, images, datetime.now(KST).replace(tzinfo=None)) else "older"
 
 
-def enrich_source(source_key: str, *, brands: dict[str, int], persist: bool, target: str | None) -> dict[str, Any]:
+def enrich_source(
+    source_key: str, *, brands: dict[str, int], persist: bool, target: str | None,
+    converted: Mapping[str, tuple[int, int]] | None = None,
+) -> dict[str, Any]:
     """출처 하나. 브랜드 매핑이 없으면 그 출처만 멈추고, 게시물 실패는 나머지를 끝까지 처리한다."""
     logger = get_run_logger()
     index, _ = read_index.fn(source_key)
@@ -161,7 +183,7 @@ def enrich_source(source_key: str, *, brands: dict[str, int], persist: bool, tar
         try:
             result = reflect_post(
                 source_key, external_id, brand_code=probe.brand_code, brand_id=brand_id,
-                source_type=source_type, persist=persist, target=target,
+                source_type=source_type, persist=persist, target=target, converted=converted,
             )
         except psycopg.OperationalError:
             raise
@@ -193,12 +215,14 @@ def collaborations_enrich(persist: bool = True) -> dict[str, Any]:
         if persist:
             raise RuntimeError("tb_collaboration 에 제목·기간 컬럼이 없습니다. 서버 Flyway V58을 먼저 적용하세요.")
         logger.warning("tb_collaboration 에 제목·기간 컬럼이 없습니다. 서버 V58 전에는 반영할 수 없습니다.")
+    converted = converted_images(target) if ready else {}
+    logger.info("이미 변환한 이미지 %d장은 원본을 읽지 않고 건너뜀", len(converted))
     results: dict[str, Any] = {}
     failed = False
     for source_key in list_sources():
         try:
             results[source_key] = enrich_source(
-                source_key, brands=brands, persist=persist, target=target
+                source_key, brands=brands, persist=persist, target=target, converted=converted
             )
         except psycopg.OperationalError:
             raise

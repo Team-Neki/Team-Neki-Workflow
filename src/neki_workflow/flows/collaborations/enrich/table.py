@@ -55,6 +55,16 @@ def read_state() -> tuple[dict[str, int], bool]:
     return brands, ready
 
 
+def image_sizes() -> dict[str, tuple[int, int]]:
+    """반영된 변환본의 크기. 같은 키는 같은 원본·같은 변환이라 크기가 같다."""
+    with connect() as connection, connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT DISTINCT storage_key, width, height FROM tb_collaboration_image "
+            "WHERE width IS NOT NULL AND height IS NOT NULL"
+        )
+        return {key: (width, height) for key, width, height in cursor.fetchall()}
+
+
 def reflect(row: dict[str, Any], images: list[tuple[str, int, int]], now: datetime) -> bool:
     """게시물과 이미지 행을 한 트랜잭션으로 쓴다. 반영 조건에 막히면 아무것도 바꾸지 않고 False."""
     with connect() as connection, connection.cursor() as cursor:

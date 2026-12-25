@@ -188,6 +188,34 @@ def test_reflect_post_never_publishes_partial_or_empty_posts(raw):
     enrich.table.reflect.assert_not_called()
 
 
+def test_already_converted_image_is_not_read_or_converted_again(raw):
+    raw["listing"] = post()
+    raw["post"] = post(images=2)
+    done = enrich.media_key(f"{0:064x}")
+    assert enrich.reflect_post.fn(
+        SOURCE, "NEW", brand_code="PHOTOGRAY", brand_id=7, source_type="INSTAGRAM", persist=True, target="media",
+        converted={done: (1080, 1350)},
+    ) == "reflected"
+    # 0번은 원본을 읽지 않고 저장된 크기를 쓴다. 1번만 원본을 읽어 변환하고 올린다.
+    assert [r for r in raw["reads"] if r.endswith(".png")] == ["1.png"]
+    assert [call.kwargs["key"] for call in enrich.put_object.call_args_list] == [enrich.media_key(f"{1:064x}")]
+    _, images, _ = enrich.table.reflect.call_args.args
+    assert images == [(done, 1080, 1350), (enrich.media_key(f"{1:064x}"), 3, 2)]
+
+
+def test_converted_images_needs_both_bucket_object_and_db_size(monkeypatch):
+    kept, deleted, unsized = (enrich.media_key(f"{i:064x}") for i in range(3))
+    pages = [{"Contents": [{"Key": kept}, {"Key": unsized}]}]
+    client = Mock()
+    client.get_paginator.return_value.paginate.return_value = pages
+    monkeypatch.setattr(enrich.boto3, "Session", lambda: Mock(client=lambda name: client))
+    monkeypatch.setattr(enrich.table, "image_sizes", lambda: {kept: (3, 2), deleted: (4, 4)})
+    # 버킷에서 지워진 키와 DB에 크기가 없는 키는 다시 변환 대상이다.
+    assert enrich.converted_images("media") == {kept: (3, 2)}
+    client.get_paginator.return_value.paginate.assert_called_once_with(Bucket="media", Prefix="collaboration/")
+    assert enrich.converted_images(None) == {}
+
+
 def test_dry_run_converts_without_writing(raw):
     raw["listing"] = post()
     raw["post"] = post(images=2)
