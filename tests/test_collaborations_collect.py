@@ -251,8 +251,12 @@ def test_image_block_aborts_and_preserves_snapshot(monkeypatch):
 def test_all_details_failed_is_visible(monkeypatch):
     snapshots, listings, kwargs = run_collect(monkeypatch)
     monkeypatch.setattr(web, "fetch_page", lambda url, **kw: "<html>changed</html>" if "/notices/" in url else HARUFILM)
+    merge = Mock()
+    monkeypatch.setattr(web, "merge_index", merge)
     with pytest.raises(RuntimeError, match="전부 실패"):
         web.collect_posts(**kwargs)
+    # 실패로 끝나도 미완료 기록은 먼저 남겨 7일 기한의 기준 시각을 잃지 않는다.
+    merge.assert_called_once_with("harufilm-notices", {"18": ("incomplete", ANY)})
     assert listings[0].raw_content["listing"]
     assert listings[0].image_list_complete is None
     # 선택자가 깨진 상세 응답도 detail을 채우지 않고 따로 남긴다.
@@ -343,6 +347,24 @@ def test_incomplete_post_is_retried_from_listing_without_list_scan(monkeypatch):
     merge.assert_called_once_with("harufilm-notices", {"18": ("complete", OBSERVED)})
 
 
+def test_failed_retry_alone_does_not_fail_the_run(monkeypatch):
+    # 삭제된(404) 재수집 대상 하나 때문에 7일 동안 매 실행이 실패하지 않는다. 새 게시물이 없는 실행이다.
+    _, _, kwargs = run_collect(monkeypatch)
+    saved = parse_harufilm(HARUFILM, OBSERVED)[0]
+    monkeypatch.setattr(web, "read_index", lambda _: ({"18": ("incomplete", RECENT)}, "etag"))
+    monkeypatch.setattr(web, "read_listing", Mock(return_value=saved))
+    def fetch(url, **kw):
+        if "/notices/" in url:
+            raise httpx.HTTPStatusError("404", request=httpx.Request("GET", url), response=httpx.Response(404))
+        return listing(18, 17)
+    monkeypatch.setattr(web, "fetch_page", fetch)
+    merge = Mock()
+    monkeypatch.setattr(web, "merge_index", merge)
+    summary = web.collect_posts(**kwargs)
+    assert (summary["discovered"], summary["retried"], summary["incomplete"]) == (0, 1, 1)
+    merge.assert_called_once_with("harufilm-notices", {"18": ("incomplete", RECENT)})
+
+
 def test_retry_that_stays_incomplete_keeps_first_time(monkeypatch):
     _, _, kwargs = run_collect(monkeypatch, httpx.ConnectError("timeout"))
     monkeypatch.setattr(web, "read_index", lambda _: ({"18": ("incomplete", RECENT)}, "etag"))
@@ -365,6 +387,14 @@ def test_expired_incomplete_becomes_failed_without_requests(monkeypatch):
     assert "7일" in summary["reasons"]["18"]
     assert fetch.call_count == 1
     merge.assert_called_once_with("harufilm-notices", {"18": ("failed", ANY)})
+
+
+def test_max_posts_run_never_writes_the_index(monkeypatch):
+    _, _, kwargs = run_collect(monkeypatch)
+    merge = Mock()
+    monkeypatch.setattr(web, "merge_index", merge)
+    web.collect_posts(**{**kwargs, "max_posts": 1})
+    merge.assert_not_called()
 
 
 def test_missing_listing_snapshot_fails_the_post(monkeypatch):

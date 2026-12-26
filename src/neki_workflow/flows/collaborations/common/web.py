@@ -267,6 +267,7 @@ def collect_posts(
         if persist:
             put_listing(post)
         targets.append((post, utc_string(now)))
+    discovered = len(targets)
     for external_id, (status, recorded_at) in sorted(index.items()):
         if status != "incomplete":
             continue
@@ -286,12 +287,13 @@ def collect_posts(
             continue
         summary["retried"] += 1
     detailed = 0
-    for post, incomplete_since in targets:
+    for position, (post, incomplete_since) in enumerate(targets):
         result, reason, completed_at = collect_post(
             post, source_hosts=source_hosts, image_hosts=image_hosts, fetch=fetch, read=read,
             persist=persist, delay_seconds=delay_seconds,
         )
-        detailed += post.raw_content.get("detail") is not None
+        # 파서 깨짐은 이번 목록에서 새로 찾은 게시물로만 판정한다. 재수집 대상은 삭제(404)여도 7일 동안 미완료로 남는다.
+        detailed += position < discovered and post.raw_content.get("detail") is not None
         summary[result] += 1
         if reason:
             reasons[post.external_id] = reason
@@ -302,9 +304,11 @@ def collect_posts(
             additions[post.external_id] = ("incomplete", incomplete_since)
         else:
             additions[post.external_id] = ("failed", utc_string(datetime.now(timezone.utc)))
-    if targets and not detailed:
-        raise RuntimeError("상세 수집이 전부 실패했습니다. 저장한 목록 원문을 확인하세요.")
-    if persist and additions:
+    # 상세가 전부 실패해도 미완료 기록(기한 기준 시각)과 failed·recovered는 먼저 남긴다.
+    # max_posts 실행은 인덱스에 남기지 않는다. 앞쪽 N건만 들어가면 다음 실행이 그 ID에서 멈춰 뒤 게시물을 영영 보지 못한다.
+    if persist and additions and max_posts is None:
         merge_index(source_key, additions)
+    if discovered and not detailed:
+        raise RuntimeError("상세 수집이 전부 실패했습니다. 저장한 목록 원문을 확인하세요.")
     logger.info("수집 결과: %s, 사유: %s", summary, reasons)
     return {**summary, "reasons": reasons}

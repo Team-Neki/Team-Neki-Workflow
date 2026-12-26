@@ -100,14 +100,11 @@ def read_completed(post: CollectedPost) -> str | None:
 
 @task(retries=3, retry_delay_seconds=[2, 5, 10], retry_condition_fn=retry_storage)
 def read_listing(source_key: str, external_id: str) -> CollectedPost:
-    """미완료 재수집의 시작점. 없거나 식별자가 다르면 게시물 단위 실패로 다룬다."""
+    """미완료 재수집의 시작점. 없으면 호출부가 게시물 단위 실패로 다룬다. 키가 곧 식별자라 따로 대조하지 않는다."""
     response = boto3.Session().client("s3").get_object(
         Bucket=bucket(), Key=f"collaborations/raw/{source_key}/{external_id}/listing.json"
     )
-    saved = load_post(response["Body"].read())
-    if (saved.source_key, saved.external_id) != (source_key, external_id):
-        raise ValueError("저장된 목록 원문의 식별자가 요청과 다릅니다.")
-    return saved
+    return load_post(response["Body"].read())
 
 
 @task(retries=3, retry_delay_seconds=[2, 5, 10], retry_condition_fn=retry_storage)

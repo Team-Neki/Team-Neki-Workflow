@@ -10,7 +10,7 @@
 - 브랜드별 파일은 `flows/collaborations/collect/<브랜드>.py`. 공통 HTTP·이미지·저장은 collaborations 내부에서 공유.
 - 브랜드는 실행 인자로 받지 않음. 출처 모듈이 `Platform` 값(`tb_brand.code`)을 상수로 두고 원문 `brand_code`에 기록. 운영 `brand_id` 변환은 DB에 반영하는 enrich 책임.
 - 수집 일정은 첫 전체 수집 계획과 함께 정하므로 deployment에 cron을 두지 않음.
-- `max_posts` 지정 시 새 게시물을 목록 앞쪽 일부만 실행(로컬 검증용). 기본값은 제한 없음. 목록 미발견을 삭제로 해석하지 않음.
+- `max_posts` 지정 시 새 게시물을 목록 앞쪽 일부만 실행(로컬 검증용). 이때는 원문은 저장해도 인덱스(`collected.csv`)에 기록하지 않음. 앞쪽 일부만 인덱스에 남으면 다음 실행이 그 ID에서 멈춰 뒤 게시물을 다시 보지 못하기 때문. 저장한 완료 원문은 다음 전체 실행이 외부 요청 없이 `recovered`로 인덱스에 올림. 기본값은 제한 없음. 목록 미발견을 삭제로 해석하지 않음.
 
 ## 수집 상태 인덱스
 
@@ -32,7 +32,8 @@
 - 재수집 : 인덱스의 미완료 게시물은 목록을 거치지 않고 `listing.json`의 상세 URL로 다시 수집. 처음 미완료로 기록한 지 7일이 지나면 요청 없이 실패로 바꿈. `listing.json`이 없으면 실패로 기록.
 - 반환값은 discovered(새 게시물)/retried(재수집)/collected/recovered/incomplete/failed 건수와 미완료·영구 실패 ID별 사유(reasons). persist=False는 인덱스를 읽지 않고 S3 읽기·쓰기를 모두 생략하며 검증 완료 건수를 collected로 반환.
 - 상세 확인과 발견 이미지 전체 저장이 완료된 경우에만 post.json 생성. persist=False는 완료 여부 조회 없이 원문 검증.
-- 상세를 확인했고 남은 이미지 실패가 모두 영구 원인(data:·빈 주소, 이미지 HTTP 4xx, 파일 검증·크기 실패)이면 failed로 기록. 상세 실패, 5xx·네트워크 오류가 하나라도 있으면 incomplete로 기록.
+- 상세를 확인했고 남은 이미지 실패가 모두 영구 원인(data:·빈 주소, 이미지 HTTP 4xx, 파일 검증·크기 실패)이면 failed로 기록. 상세 실패, 5xx·네트워크 오류가 하나라도 있으면 incomplete로 기록. 상세 404(게시물 삭제)도 일시 오류와 구분하지 않고 incomplete로 두며 7일 뒤 failed가 됨.
+- 이번 목록에서 새로 찾은 게시물의 상세가 하나도 확인되지 않으면(파서 깨짐 의심) 인덱스를 기록한 뒤 flow 실패. 재수집 대상만 실패한 실행은 실패로 끝내지 않음.
 
 ## 원문과 이미지
 
@@ -105,5 +106,5 @@
 - `src/neki_workflow/flows/collaborations/common/storage.py:25` `def put_object(`
 - `src/neki_workflow/flows/collaborations/common/storage.py:49` `def put_listing(`
 - `src/neki_workflow/flows/collaborations/common/storage.py:102` `def read_listing(`
-- `src/neki_workflow/flows/collaborations/common/storage.py:143` `def merge_index(`
+- `src/neki_workflow/flows/collaborations/common/storage.py:140` `def merge_index(`
 - `src/neki_workflow/flows/collaborations/common/post.py:17` `class CollectedPost:`
