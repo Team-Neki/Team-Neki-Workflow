@@ -62,7 +62,7 @@
 
 | 컬럼 | 값 |
 |---|---|
-| `brand_id` | 원문 `brand_code`를 `tb_brand.code`(`deleted_at IS NULL`)로 찾은 id. V56 주석의 `TB_BRAND.platform`은 V39에서 없어졌고 stores-sync와 같이 `code`를 씀 |
+| `brand_id` | 원문 `brand_code`를 `tb_brand.code`(`deleted_at IS NULL`)로 찾은 id. V56 주석의 `TB_BRAND.platform`은 V39에서 없어져 `code`를 씀 |
 | `source_type` | 원문 `website` -> `WEB`, `instagram` -> `INSTAGRAM`. 그 밖의 값은 그 출처 실패 |
 | `external_id` | 원문 `external_id`(wr_id, shortcode) |
 | `source_url` | 원문 `source_url` |
@@ -150,6 +150,6 @@
 ## 변경 검증
 
 - `make check`: 입력 선택(완료 전체), 제목·운영 기간 추출(실제 표기 사례), 고정 게시물 재판정, 값 변환, KST, WebP 변환(투명도, 팔레트, CMYK, EXIF 회전, 움직이는 GIF), 키 결정성, 부분·빈 게시물 제외, 브랜드 매핑 누락
-- `make test-stores-sync-db`(전용 테스트 DB): 서버 V56~V58로 만든 테이블에서 같은 관측 재반영, 오래된 관측 무시, 이미지 행 교체, 관리자 컬럼·`first_observed_at`·`created_at` 보존, V58 전 판정
+- `make test-enrich-db`(전용 테스트 DB): 서버 V56~V58로 만든 테이블에서 같은 관측 재반영, 오래된 관측 무시, 이미지 행 교체, 관리자 컬럼·`first_observed_at`·`created_at` 보존, V58 전 판정
 - `make collaborations-enrich-dry-run`: 출처별 `reflected`·`pinned` 건수와 실패가 없는지. 고정 게시물 수가 위 13건과 맞는지
 - 실제 반영은 두 번 돌려 둘째 실행도 `failed` 없이 같은 건수가 `reflected`이고 DB 값이 같은지 확인

@@ -3,7 +3,7 @@
 반영 조건(더 오래된 관측이 덮지 않음, 같은 관측은 다시 씀)과 이미지 행 교체, 관리자 컬럼 보존은
 SQL 의 WHERE 와 트랜잭션에 있어 실제 DB 로 확인한다.
 
-STORES_SYNC_TEST_DATABASE_URL 을 명시해야 실행한다(test_stores_sync_db 와 같은 DB). 앱 DATABASE_URL 은
+ENRICH_TEST_DATABASE_URL 을 명시해야 실행한다(test_stores_enrich_db 와 같은 DB). 앱 DATABASE_URL 은
 읽지 않는다. 서버 checkout 이 형제 디렉토리에 없으면 COLLABORATIONS_MIGRATION_DIR 로 서버 migration 디렉토리를 지정한다.
 """
 
@@ -19,7 +19,7 @@ from psycopg import sql
 
 from neki_workflow.flows.collaborations.enrich import table
 
-TEST_DSN = os.environ.get("STORES_SYNC_TEST_DATABASE_URL")
+TEST_DSN = os.environ.get("ENRICH_TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not TEST_DSN, reason="전용 테스트 DB가 지정되지 않았습니다")
 NOW = datetime(2026, 12, 23, 9, 0)
 MIGRATIONS = ("V56__create_collaboration_tables.sql", "V57__allow_null_collaboration_kind.sql",
