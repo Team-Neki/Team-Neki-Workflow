@@ -1,9 +1,13 @@
-"""브랜드 소식 수집 수동 실행 설정. 수집 주기 확정 전에는 cron을 두지 않는다."""
+"""브랜드 소식 수집 deployment. 매일 04:00 KST. DB 반영은 collaborations-enrich가 04:30에 한다."""
 
 from prefect.deployments.runner import RunnerDeployment
+from prefect.schedules import Cron
 
 from neki_workflow.flows.collaborations.collect.photogray import photogray_collaborations
 
 
 def build() -> RunnerDeployment:
-    return photogray_collaborations.to_deployment(name="photogray-collaborations")
+    return photogray_collaborations.to_deployment(
+        name="photogray-collaborations",
+        schedule=Cron("0 4 * * *", timezone="Asia/Seoul"),
+    )

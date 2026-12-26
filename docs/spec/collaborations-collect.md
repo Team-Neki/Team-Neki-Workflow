@@ -9,7 +9,7 @@
 - 인생네컷·포토이즘·포토그레이·돈룩업·하루필름은 공식 Instagram 계정의 게시물·이미지 수집. 규칙은 아래 Instagram 절.
 - 브랜드별 파일은 `flows/collaborations/collect/<브랜드>.py`. 공통 HTTP·이미지·저장은 collaborations 내부에서 공유.
 - 브랜드는 실행 인자로 받지 않음. 출처 모듈이 `Platform` 값(`tb_brand.code`)을 상수로 두고 원문 `brand_code`에 기록. 운영 `brand_id` 변환은 DB에 반영하는 enrich 책임.
-- 수집 일정은 첫 전체 수집 계획과 함께 정하므로 deployment에 cron을 두지 않음.
+- 6개 출처 모두 매일 04:00 KST에 수집. Instagram은 최근 게시물 12건만 보여 간격이 길면 밀려난 게시물을 다시 볼 수 없음(2026-12-26 포토이즘은 3일에 9건). staging deployment는 pause 상태라 돌지 않음.
 - `max_posts` 지정 시 새 게시물을 목록 앞쪽 일부만 실행(로컬 검증용). 이때는 원문은 저장해도 인덱스(`collected.csv`)에 기록하지 않음. 앞쪽 일부만 인덱스에 남으면 다음 실행이 그 ID에서 멈춰 뒤 게시물을 다시 보지 못하기 때문. 저장한 완료 원문은 다음 전체 실행이 외부 요청 없이 `recovered`로 인덱스에 올림. 기본값은 제한 없음. 목록 미발견을 삭제로 해석하지 않음.
 
 ## 수집 상태 인덱스
