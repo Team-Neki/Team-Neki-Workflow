@@ -24,11 +24,15 @@ from neki_workflow.flows.collaborations.enrich import extract, table
 from neki_workflow.flows.stores.common.manifest import KST
 
 WEBP_QUALITY = 80
+# WebP 형식의 한 변 상한. 넘으면 저장이 실패한다
+WEBP_MAX_SIDE = 16383
 MEDIA_BUCKET_ENV = "MEDIA_S3_BUCKET"
 # 서버 /file/image/<key> 가 서빙하는 서비스 미디어 버킷 안의 prefix. pose/, logo/ 와 같은 단수형
 MEDIA_PREFIX = "collaboration"
 RAW_PREFIX = "collaborations/raw/"
 SOURCE_TYPES = {"website": "WEB", "instagram": "INSTAGRAM"}
+# OperationalError의 하위 클래스지만 연결 장애가 아니라 그 행의 문제라 게시물 실패로 센다
+ROW_ERRORS = (psycopg.errors.LockNotAvailable, psycopg.errors.DeadlockDetected, psycopg.errors.QueryCanceled)
 
 
 def media_bucket() -> str:
@@ -78,7 +82,7 @@ def media_key(sha256: str) -> str:
 
 
 def to_webp(data: bytes) -> tuple[bytes, int, int]:
-    """WebP 품질 80, 투명도 유지, 해상도 그대로. 움직이는 GIF는 프레임을 모두 담은 animated WebP."""
+    """WebP 품질 80, 투명도 유지, 해상도 그대로(한 변이 형식 상한을 넘을 때만 비율대로 줄임). 움직이는 GIF는 프레임을 모두 담은 animated WebP."""
     with Image.open(BytesIO(data)) as image:
         animated = getattr(image, "is_animated", False)
         if animated:
@@ -89,6 +93,8 @@ def to_webp(data: bytes) -> tuple[bytes, int, int]:
             frame = ImageOps.exif_transpose(image)
             if frame.mode not in ("RGB", "RGBA"):
                 frame = frame.convert("RGBA" if frame.has_transparency_data else "RGB")
+            if max(frame.size) > WEBP_MAX_SIDE:
+                frame.thumbnail((WEBP_MAX_SIDE, WEBP_MAX_SIDE))
         output = BytesIO()
         frame.save(output, "WEBP", quality=WEBP_QUALITY, save_all=animated)
         return output.getvalue(), frame.width, frame.height
@@ -185,9 +191,9 @@ def enrich_source(
                 source_key, external_id, brand_code=probe.brand_code, brand_id=brand_id,
                 source_type=source_type, persist=persist, target=target, converted=converted,
             )
-        except psycopg.OperationalError:
-            raise
         except Exception as error:
+            if isinstance(error, psycopg.OperationalError) and not isinstance(error, ROW_ERRORS):
+                raise
             logger.warning("%s/%s 반영 실패: %r", source_key, external_id, error)
             summary["failed"] += 1
             failures[external_id] = repr(error)

@@ -6,6 +6,7 @@ from datetime import date, datetime
 from io import BytesIO
 from unittest.mock import Mock
 
+import psycopg
 import pytest
 from PIL import Image
 
@@ -110,6 +111,13 @@ def test_webp_converts_palette_cmyk_and_applies_exif_rotation():
     exif[0x0112] = 6  # 90도 회전해서 보여야 하는 사진
     Image.new("RGB", (4, 2)).save(rotated, "JPEG", exif=exif)
     assert enrich.to_webp(rotated.getvalue())[1:] == (2, 4)
+
+
+def test_webp_shrinks_only_when_a_side_exceeds_the_format_limit():
+    # 수집은 총 픽셀만 보므로 긴 상세 이미지가 complete로 들어온다
+    data, width, height = enrich.to_webp(png("RGB", (100, 20_000), (1, 2, 3)))
+    assert (width, height) == decoded(data).size == (82, 16_383)
+    assert enrich.to_webp(png("RGB", (10, 16_383), (1, 2, 3)))[1:] == (10, 16_383)
 
 
 def test_animated_gif_keeps_every_frame():
@@ -256,6 +264,16 @@ def test_every_complete_post_is_processed_every_run(source):
     assert summary["complete"] == 4 and summary["not_complete"] == 2
     assert summary["reflected"] == 3 and summary["failed"] == 1
     assert list(summary["failures"]) == ["BROKEN"]
+
+
+def test_row_lock_fails_only_that_post_but_connection_loss_stops_the_run(source):
+    source.side_effect = lambda source_key, external_id, **kwargs: (_ for _ in ()).throw(
+        psycopg.errors.LockNotAvailable("lock timeout")) if external_id == "NEW" else "reflected"
+    summary = enrich.enrich_source(SOURCE, brands={"PHOTOGRAY": 7}, persist=True, target="media")
+    assert summary["reflected"] == 3 and list(summary["failures"]) == ["NEW"]
+    source.side_effect = psycopg.OperationalError("connection lost")
+    with pytest.raises(psycopg.OperationalError):
+        enrich.enrich_source(SOURCE, brands={"PHOTOGRAY": 7}, persist=True, target="media")
 
 
 def test_missing_brand_mapping_stops_the_source(source):
