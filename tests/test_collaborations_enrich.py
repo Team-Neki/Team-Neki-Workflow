@@ -74,6 +74,12 @@ def test_excerpt_is_stripped_body_or_null():
     assert enrich.excerpt(_with(post(), body=None)) is None
 
 
+def test_excerpt_drops_leading_braille_blank_lines():
+    assert enrich.excerpt(_with(post(), body=" \u2800\n\n\u2800 \r\n[콜라보]\r\n\u2800\n기간")) == "[콜라보]\r\n\u2800\n기간"
+    assert enrich.excerpt(_with(post(), body="\u2800")) is None
+    assert enrich.excerpt(_with(post(), body="\u2800 첫 줄")) == "\u2800 첫 줄"
+
+
 def test_pinned_is_judged_again_from_stored_listing():
     assert enrich.is_pinned(post("PINNED"))
     assert not enrich.is_pinned(post("NEW")) and not enrich.is_pinned(post("OLDER"))
@@ -166,7 +172,7 @@ def test_reflect_post_writes_kst_row_and_ordered_images(raw):
     row, images, _ = enrich.table.reflect.call_args.args
     assert row == dict(
         brand_id=7, source_type="INSTAGRAM", external_id="NEW", source_url=f"https://www.instagram.com/{ACCOUNT}/p/NEW/",
-        title="[PHOTOGRAY X JYP]", excerpt="\u2800\n[PHOTOGRAY X JYP]\n11/28(금) ~ 12/31(수)",
+        title="[PHOTOGRAY X JYP]", excerpt="[PHOTOGRAY X JYP]\n11/28(금) ~ 12/31(수)",
         published_on=date(2025, 11, 26), start_on=date(2025, 11, 28), end_on=date(2025, 12, 31),
         first_observed_at=datetime(2026, 12, 17, 2, 30), source_observed_at=datetime(2026, 12, 17, 2, 34, 46, 278644),
     )
