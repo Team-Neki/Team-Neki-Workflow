@@ -464,23 +464,35 @@ UI에서 꺼둔 스케줄이 배포할 때마다 되살아납니다. Airflow에�
 **따라서 운영 스케줄 등록은 반드시 `deploy.py`를 거쳐야 합니다.** `prefect deploy`나
 `flow.deploy()`를 직접 호출하면 보존 로직을 건너뛰어 꺼둔 스케줄이 되살아납니다.
 
-## 브랜드 소식 수집 (events)
+## 브랜드 소식 수집 (collaborations)
 
-정책은 `docs/spec/events-collect.md`, 상위 설계는
+정책은 `docs/spec/collaborations-collect.md`, 상위 설계는
 [Sprint HLD](https://sprint.suitestudy.com:4641/wiki/cmve1qomb005hka01j1l6xpm9)입니다.
-포토시그니처 프레임과 하루필름 공지를 `flows/events/collect/`에서 수집합니다.
-OCR·기간 판정·운영 DB 반영은 후속 enrich의 책임입니다.
+포토시그니처 프레임과 인생네컷·포토이즘·포토그레이·돈룩업·하루필름 공식 Instagram을
+`flows/collaborations/collect/`에서 수집합니다.
+OCR·기간 판정은 보류했고 운영 DB 반영은 아래 enrich의 책임입니다.
 
 - 브랜드: 실행 인자 없음. 출처 모듈이 `Platform` 값(`tb_brand.code`)을 원문 `brand_code`에 기록. 운영 `brand_id` 변환은 enrich 책임
 - 목록: 최신순으로 읽다가 `collected.csv`에 있는 ID를 만나면 멈춤. 인덱스가 비어 있는 첫 실행은 게시판 끝까지 읽음
+- Instagram: 로그인 없이 headless Chromium으로 공개 프로필 첫 화면(최근 12개)과 게시물 페이지만 받음. 고정 게시물이 앞에 오므로 멈추지 않고 인덱스에 없는 ID를 모두 처리. 로컬 실행 전 `uv run playwright install --only-shell chromium`으로 브라우저를 받음
 - 미완료: CSV에 `incomplete`로 남기고 다음 실행에서 `listing.json`으로 다시 수집. 7일 넘게 미완료면 `failed`
 - `max_posts`: 로컬 확인용 새 게시물 수 제한, 기본 제한 없음
 - `persist=False`: 인덱스를 읽지 않고 S3 쓰기 없이 원문·이미지 다운로드와 검증 수행. 게시판 끝까지 읽지 않도록 `max_posts`와 함께 씀
-- 수동 deployment: `photosignature-events`, `harufilm-events`. cron 없음
+- 수동 deployment: `photosignature-collaborations`, `harufilm-collaborations`, `lifefourcuts-collaborations`, `photoism-collaborations`, `photogray-collaborations`, `dontlxxkup-collaborations`. cron 없음
 
 ```bash
-make photosignature-events
-make harufilm-events
+make photosignature-collaborations
+make harufilm-collaborations    # Instagram 출처
+```
+
+DB 반영은 `collaborations-enrich`가 맡습니다(정책 `docs/spec/collaborations-enrich.md`). 완료 원문(`post.json`)의
+이미지를 WebP로 바꿔 서비스 미디어 버킷 `MEDIA_S3_BUCKET`의 `collaboration/` 아래에 올리고
+`tb_collaboration`, `tb_collaboration_image`에 씁니다. Instagram 고정 게시물과 이미지 0장 게시물은 뺍니다.
+서버 V57(`kind` NULL 허용)이 필요하고 수동 deployment이며 cron이 없습니다.
+
+```bash
+make collaborations-enrich-dry-run   # 미디어 버킷·DB 쓰기 없이 예상 건수
+make collaborations-enrich
 ```
 
 ### 로컬 S3 저장 (LocalStack)
@@ -494,8 +506,8 @@ make harufilm-events
 # .env가 없다면 .env.example을 복사해 준비
 make localstack
 
-make photosignature-events
-make harufilm-events
+make photosignature-collaborations
+make harufilm-collaborations
 make s3-ls
 ```
 
@@ -505,7 +517,7 @@ make s3-ls
 `make localstack-down`으로 컨테이너를 삭제하면 로컬 버킷 데이터도 사라집니다.
 
 기존 `S3_BUCKET`·AWS 자격증명을 사용하며 DB 접속은 필요하지 않습니다.
-게시물별 `events/raw/<출처>/<게시물 ID>/`에 원문 JSON과 `images/<해시>.<확장자>`를
+게시물별 `collaborations/raw/<출처>/<게시물 ID>/`에 원문 JSON과 `images/<해시>.<확장자>`를
 저장합니다. 상세 확인과 이미지 저장이 모두 끝나면 `post.json`을 남깁니다.
 수집이 끝난 ID는 출처별 `collected.csv`(`external_id,status,recorded_at`)에 모아
 배치 시작 시 한 번 읽습니다. `status`는 완료(`complete`) 또는 영구 실패(`failed`)입니다.
@@ -513,7 +525,7 @@ CSV에 있는 ID는 상세·이미지·완료 원문 조회를 생략하고, 없
 복구하거나 신규 수집합니다. 배치 종료 시 새 ID를 조건부 병합 저장합니다.
 flow는 `discovered`, `skipped`, `collected`, `recovered`, `incomplete`, `failed` 건수와
 미완료·영구 실패 ID별 사유 `reasons`를 반환합니다.
-갱신·복구 상세는 [CSV 완료 인덱스 LLD](docs/lld/events-web-collect.md)에 있습니다.
+갱신·복구 상세는 [CSV 완료 인덱스 LLD](docs/lld/collaborations-web-collect.md)에 있습니다.
 5xx·네트워크 오류로 미완료된 게시물은 다음 실행에서 다시 수집합니다. `data:` 주소·이미지 4xx·
 파일 검증 실패만 남은 게시물은 영구 실패로 기록해 생략하며, 다시 수집하려면 CSV에서
 해당 행을 지웁니다. 완료된 게시물의 수정·삭제는 자동 감지하지 않습니다.

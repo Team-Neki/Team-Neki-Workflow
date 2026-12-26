@@ -22,7 +22,8 @@ endif
 PREFECT_ENV = PREFECT_API_URL=$(API_URL)
 
 .DEFAULT_GOAL := help
-.PHONY: photosignature-events harufilm-events
+.PHONY: photosignature-collaborations harufilm-collaborations lifefourcuts-collaborations photoism-collaborations photogray-collaborations dontlxxkup-collaborations \
+	collaborations-enrich collaborations-enrich-dry-run
 .PHONY: help setup check spec-check smoke-test lifefourcuts photoism dontlxxkup photosignature \
 	photogray planbstudio picdot monomansion harufilm photolabplus broomstudio \
 	collect enrich test-enrich-db search-index legal-dong subway-station localstack localstack-down s3-init s3-ls \
@@ -134,9 +135,9 @@ enrich: ## 최신 collect 적재물에 법정동 코드를 붙여 Postgres 에�
 	result = stores_enrich(); \
 	print('보강', result['count'], '건', result['status'])"
 
-test-enrich-db: ## 전용 PostGIS DB에서 enrich 적재 통합 테스트를 실행한다
+test-enrich-db: ## 전용 PostGIS DB에서 지점 enrich 적재와 브랜드 소식 반영 통합 테스트를 실행한다
 	@test -n "$$ENRICH_TEST_DATABASE_URL" || (echo 'ENRICH_TEST_DATABASE_URL이 필요합니다'; exit 1)
-	@$(UV) run pytest -q tests/test_stores_enrich_db.py
+	@$(UV) run pytest -q tests/test_stores_enrich_db.py tests/test_collaborations_enrich_db.py
 
 search-index: ## 서버 검색 색인 잡을 k8s Job 으로 띄운다 (NEKI_BATCH_IMAGE 없으면 경고 후 끝남)
 	@$(UV) run python -c "\
@@ -218,8 +219,26 @@ clean: ## 빌드 산출물과 캐시를 지운다
 	rm -rf dist build *.egg-info
 	find . -type d -name __pycache__ -not -path './.venv/*' -exec rm -rf {} +
 
-photosignature-events: ## 포토시그니처 브랜드 소식 원문과 이미지를 S3에 저장한다
-	$(UV) run python -c "from neki_workflow.flows.events.collect.photosignature import photosignature_events; photosignature_events()"
+photosignature-collaborations: ## 포토시그니처 브랜드 소식 원문과 이미지를 S3에 저장한다
+	$(UV) run python -c "from neki_workflow.flows.collaborations.collect.photosignature import photosignature_collaborations; photosignature_collaborations()"
 
-harufilm-events: ## 하루필름 브랜드 소식 원문과 이미지를 S3에 저장한다
-	$(UV) run python -c "from neki_workflow.flows.events.collect.harufilm import harufilm_events; harufilm_events()"
+harufilm-collaborations: ## 하루필름 Instagram 브랜드 소식 원문과 이미지를 S3에 저장한다
+	$(UV) run python -c "from neki_workflow.flows.collaborations.collect.harufilm import harufilm_collaborations; harufilm_collaborations()"
+
+lifefourcuts-collaborations: ## 인생네컷 Instagram 브랜드 소식 원문과 이미지를 S3에 저장한다
+	$(UV) run python -c "from neki_workflow.flows.collaborations.collect.lifefourcuts import lifefourcuts_collaborations; lifefourcuts_collaborations()"
+
+photoism-collaborations: ## 포토이즘 Instagram 브랜드 소식 원문과 이미지를 S3에 저장한다
+	$(UV) run python -c "from neki_workflow.flows.collaborations.collect.photoism import photoism_collaborations; photoism_collaborations()"
+
+photogray-collaborations: ## 포토그레이 Instagram 브랜드 소식 원문과 이미지를 S3에 저장한다
+	$(UV) run python -c "from neki_workflow.flows.collaborations.collect.photogray import photogray_collaborations; photogray_collaborations()"
+
+dontlxxkup-collaborations: ## 돈룩업 Instagram 브랜드 소식 원문과 이미지를 S3에 저장한다
+	$(UV) run python -c "from neki_workflow.flows.collaborations.collect.dontlxxkup import dontlxxkup_collaborations; dontlxxkup_collaborations()"
+
+collaborations-enrich: ## 브랜드 소식 완료 원문을 WebP로 바꿔 앱 DB에 반영한다 (S3, MEDIA_S3_BUCKET, DATABASE_URL, 서버 V58 필요)
+	$(UV) run python -c "from neki_workflow.flows.collaborations.enrich import collaborations_enrich; print(collaborations_enrich())"
+
+collaborations-enrich-dry-run: ## 브랜드 소식 반영 예상 건수를 확인한다 (미디어 버킷·DB 쓰기 없음, DATABASE_URL 읽기)
+	$(UV) run python -c "from neki_workflow.flows.collaborations.enrich import collaborations_enrich; print(collaborations_enrich(persist=False))"

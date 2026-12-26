@@ -15,8 +15,8 @@ from bs4 import BeautifulSoup
 from PIL import Image
 from prefect import get_run_logger, task
 
-from neki_workflow.flows.events.common.post import CollectedImage, CollectedPost
-from neki_workflow.flows.events.common.storage import (
+from neki_workflow.flows.collaborations.common.post import CollectedImage, CollectedPost
+from neki_workflow.flows.collaborations.common.storage import (
     bucket, complete_post, merge_index, post_prefix, put_listing, put_object, put_post, read_completed, read_index,
     read_listing, utc_string,
 )
@@ -30,6 +30,10 @@ IMAGE_TYPES = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp", "
 
 class SourceUnavailable(RuntimeError):
     """차단·로그인 요구는 해당 출처의 후속 요청까지 중단한다."""
+
+
+# fetch(url, *, hosts, delay_seconds) -> HTML. 웹 게시판은 fetch_page, Instagram은 브라우저로 받는다.
+Fetch = Callable[..., str]
 
 
 def retry_request(task, task_run, state) -> bool:
@@ -51,9 +55,14 @@ def permanent(error: Exception) -> bool:
     return isinstance(error, ValueError)
 
 
+def allowed_host(hostname: str | None, hosts: tuple[str, ...]) -> bool:
+    """`.`으로 시작하는 항목은 그 도메인의 하위 호스트를 허용한다(CDN 노드 이름이 바뀌는 출처)."""
+    return hostname in hosts or any(h.startswith(".") and (hostname or "").endswith(h) for h in hosts)
+
+
 def checked_url(url: str, hosts: tuple[str, ...]) -> str:
     parsed = urlsplit(url)
-    if (parsed.scheme != "https" or parsed.hostname not in hosts
+    if (parsed.scheme != "https" or not allowed_host(parsed.hostname, hosts)
             or parsed.username or parsed.password or parsed.port not in (None, 443)):
         raise ValueError("허용되지 않은 수집 URL입니다.")
     return url
@@ -108,11 +117,19 @@ def validate_image(data: bytes) -> str:
     return content_type
 
 
+def https_image_url(url: str, hosts: tuple[str, ...]) -> str:
+    """본문에 http로 적힌 허용 호스트 이미지는 https로 받는다(포토시그니처 2024~2025 게시물). 원문 주소는 바꾸지 않는다."""
+    parsed = urlsplit(url)
+    if parsed.scheme == "http" and allowed_host(parsed.hostname, hosts):
+        return parsed._replace(scheme="https").geturl()
+    return url
+
+
 @task(retries=3, retry_delay_seconds=[2, 5, 10], retry_condition_fn=retry_request)
 def collect_image(
     image: CollectedImage, *, prefix: str, hosts: tuple[str, ...], persist: bool, delay_seconds: float
 ) -> CollectedImage:
-    data = request(image.source_url, hosts=hosts, delay_seconds=delay_seconds)
+    data = request(https_image_url(image.source_url, hosts), hosts=hosts, delay_seconds=delay_seconds)
     try:
         content_type = validate_image(data)
     except (OSError, SyntaxError, Image.DecompressionBombError, Image.DecompressionBombWarning) as error:
@@ -149,14 +166,14 @@ def read_detail(post: CollectedPost, html: str, *, selector: str) -> None:
 
 def collect_post(
     post: CollectedPost, *, source_hosts: tuple[str, ...], image_hosts: tuple[str, ...],
-    detail_selector: str, persist: bool, delay_seconds: float,
+    fetch: Fetch, read: Callable[[CollectedPost, str], None], persist: bool, delay_seconds: float,
 ) -> tuple[str, str | None, str | None]:
     """상세와 이미지를 받는다. (결과, 사유, 완료 시각)을 돌려주며 결과는 collected·incomplete·failed다."""
     logger = get_run_logger()
     try:
-        html = fetch_page(post.source_url, hosts=source_hosts, delay_seconds=delay_seconds)
+        html = fetch(post.source_url, hosts=source_hosts, delay_seconds=delay_seconds)
         post.observed_at = datetime.now(timezone.utc).isoformat()
-        read_detail(post, html, selector=detail_selector)
+        read(post, html)
     except SourceUnavailable:
         raise
     except (httpx.HTTPError, ValueError) as error:
@@ -197,13 +214,17 @@ def collect_post(
 def collect_posts(
     *, source_key: str, list_url: str, source_hosts: tuple[str, ...],
     image_hosts: tuple[str, ...], parser: Callable[[str, str], list[CollectedPost]],
-    detail_selector: str, max_posts: int | None, persist: bool, delay_seconds: float,
+    read: Callable[[CollectedPost, str], None], max_posts: int | None, persist: bool, delay_seconds: float,
+    fetch: Fetch | None = None, paged: bool = True,
 ) -> dict[str, int | dict[str, str]]:
     """새 게시물과 인덱스의 미완료 게시물을 수집한다.
 
     목록은 최신순으로 읽다가 인덱스에 있는 ID(상태 무관)를 만나면 멈춘다. 미완료는 목록을 거치지 않고
     listing.json의 상세 URL로 다시 받고, 처음 미완료로 기록한 뒤 INCOMPLETE_DAYS가 지나면 실패로 바꾼다.
+    paged=False인 출처는 목록이 한 페이지뿐이라 멈추지 않고 인덱스에 없는 ID를 모두 처리한다.
+    고정 게시물이 앞에 와도 그 뒤의 새 게시물을 놓치지 않기 위해서다.
     """
+    fetch = fetch or fetch_page
     if max_posts is not None and max_posts <= 0:
         raise ValueError("max_posts는 양수여야 합니다.")
     if delay_seconds < 0:
@@ -214,19 +235,19 @@ def collect_posts(
     logger = get_run_logger()
     records: dict[str, CollectedPost] = {}
     for page in count(1):
-        url = str(httpx.URL(list_url).copy_merge_params({"page": page}))
-        html = fetch_page(url, hosts=source_hosts, delay_seconds=delay_seconds)
+        url = str(httpx.URL(list_url).copy_merge_params({"page": page})) if paged else list_url
+        html = fetch(url, hosts=source_hosts, delay_seconds=delay_seconds)
         found = parser(html, datetime.now(timezone.utc).isoformat())
         if not found:
             if page == 1:
                 raise ValueError("목록 게시물이 없습니다. 빈 목록 또는 파서 변경 확인이 필요합니다.")
             break
-        known = next((i for i, post in enumerate(found) if post.external_id in index), None)
-        new = [post for post in found[:known] if post.external_id not in records]
+        known = next((i for i, post in enumerate(found) if post.external_id in index), None) if paged else None
+        new = [post for post in found[:known] if post.external_id not in records and post.external_id not in index]
         for post in new:
             records[post.external_id] = post
         # 최신순이라 아는 ID 뒤는 이미 처리한 게시물이다. 같은 목록이 반복되는 출처도 여기서 끝난다.
-        if known is not None or not new or (max_posts is not None and len(records) >= max_posts):
+        if not paged or known is not None or not new or (max_posts is not None and len(records) >= max_posts):
             break
     posts = list(records.values())[:max_posts]
     summary = dict(discovered=len(posts), retried=0, collected=0, recovered=0, incomplete=0, failed=0)
@@ -268,7 +289,7 @@ def collect_posts(
     detailed = 0
     for position, (post, incomplete_since) in enumerate(targets):
         result, reason, completed_at = collect_post(
-            post, source_hosts=source_hosts, image_hosts=image_hosts, detail_selector=detail_selector,
+            post, source_hosts=source_hosts, image_hosts=image_hosts, fetch=fetch, read=read,
             persist=persist, delay_seconds=delay_seconds,
         )
         # 파서 깨짐은 이번 목록에서 새로 찾은 게시물로만 판정한다. 재수집 대상은 삭제(404)여도 7일 동안 미완료로 남는다.

@@ -12,7 +12,7 @@ import boto3
 from botocore.exceptions import ClientError, ConnectionClosedError, EndpointConnectionError, ReadTimeoutError
 from prefect import task
 
-from neki_workflow.flows.events.common.post import CollectedImage, CollectedPost
+from neki_workflow.flows.collaborations.common.post import CollectedImage, CollectedPost
 
 
 def bucket() -> str:
@@ -22,9 +22,9 @@ def bucket() -> str:
     return value
 
 
-def put_object(data: bytes, *, key: str, content_type: str) -> str:
-    """이미 존재하면 성공으로 취급한다. 다른 S3 오류를 중복으로 숨기지 않는다."""
-    target = bucket()
+def put_object(data: bytes, *, key: str, content_type: str, target: str | None = None) -> str:
+    """이미 존재하면 성공으로 취급한다. 다른 S3 오류를 중복으로 숨기지 않는다. target이 없으면 원문 버킷에 쓴다."""
+    target = target or bucket()
     client = boto3.Session().client("s3")
     try:
         client.put_object(
@@ -41,7 +41,7 @@ def put_post(post: CollectedPost) -> str:
     """task 재시도는 같은 JSON 키를 사용하고 새 관측은 별도로 남긴다."""
     data = json.dumps(asdict(post), ensure_ascii=False, sort_keys=True).encode("utf-8")
     digest = hashlib.sha256(data).hexdigest()
-    key = f"events/raw/{post.source_key}/{post.external_id}/{digest}.json"
+    key = f"collaborations/raw/{post.source_key}/{post.external_id}/{digest}.json"
     return put_object(data, key=key, content_type="application/json; charset=utf-8")
 
 
@@ -53,7 +53,7 @@ def put_listing(post: CollectedPost) -> str:
 
 
 def post_prefix(post: CollectedPost) -> str:
-    return f"events/raw/{post.source_key}/{post.external_id}"
+    return f"collaborations/raw/{post.source_key}/{post.external_id}"
 
 
 def load_post(data: bytes) -> CollectedPost:
@@ -102,7 +102,7 @@ def read_completed(post: CollectedPost) -> str | None:
 def read_listing(source_key: str, external_id: str) -> CollectedPost:
     """미완료 재수집의 시작점. 없으면 호출부가 게시물 단위 실패로 다룬다. 키가 곧 식별자라 따로 대조하지 않는다."""
     response = boto3.Session().client("s3").get_object(
-        Bucket=bucket(), Key=f"events/raw/{source_key}/{external_id}/listing.json"
+        Bucket=bucket(), Key=f"collaborations/raw/{source_key}/{external_id}/listing.json"
     )
     return load_post(response["Body"].read())
 
@@ -125,7 +125,7 @@ def read_index(source_key: str) -> tuple[dict[str, tuple[str, str]], str | None]
     """출처별 CSV를 읽는다. 헤더가 다른 파일을 빈 목록으로 대체하지 않는다."""
     client = boto3.Session().client("s3")
     try:
-        response = client.get_object(Bucket=bucket(), Key=f"events/raw/{source_key}/collected.csv")
+        response = client.get_object(Bucket=bucket(), Key=f"collaborations/raw/{source_key}/collected.csv")
     except ClientError as error:
         if error.response["Error"]["Code"] == "NoSuchKey":
             return {}, None
@@ -159,6 +159,6 @@ def merge_index(source_key: str, additions: dict[str, tuple[str, str]]) -> None:
     writer.writerows((key, *value) for key, value in sorted(entries.items()))
     condition = {"IfMatch": etag} if etag is not None else {"IfNoneMatch": "*"}
     boto3.Session().client("s3").put_object(
-        Bucket=bucket(), Key=f"events/raw/{source_key}/collected.csv",
+        Bucket=bucket(), Key=f"collaborations/raw/{source_key}/collected.csv",
         Body=output.getvalue().encode("utf-8"), ContentType="text/csv; charset=utf-8", **condition,
     )

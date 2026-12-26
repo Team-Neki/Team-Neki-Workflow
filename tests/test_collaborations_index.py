@@ -8,8 +8,8 @@ from unittest.mock import Mock
 import pytest
 from botocore.exceptions import ClientError, ReadTimeoutError
 
-from neki_workflow.flows.events.common import storage
-from neki_workflow.flows.events.common.post import CollectedPost
+from neki_workflow.flows.collaborations.common import storage
+from neki_workflow.flows.collaborations.common.post import CollectedPost
 
 STAMP = "2026-10-19T03:00:00Z"
 

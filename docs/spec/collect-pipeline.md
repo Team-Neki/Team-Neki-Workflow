@@ -363,8 +363,8 @@ initContainer 가 `deploy.py` 로 deployment 를 재등록하며, 다음 run 부
 버킷을 비우고 `tb_store_collect_manifest` 를 지운 뒤 한 번 돌려 확인합니다.
 
 구현 : `.github/workflows/build.yml:26` `ref:`,
-`.github/workflows/build.yml:167` `GITOPS_PATH:`,
-`Dockerfile:25` `ENV WORKFLOW_IMAGE`,
+`.github/workflows/build.yml:173` `GITOPS_PATH:`,
+`Dockerfile:37` `ENV WORKFLOW_IMAGE`,
 `deploy.py:94` `WORKFLOW_IMAGE`
 
 ## 변경 검증

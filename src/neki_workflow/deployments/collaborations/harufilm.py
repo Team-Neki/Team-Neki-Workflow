@@ -2,8 +2,8 @@
 
 from prefect.deployments.runner import RunnerDeployment
 
-from neki_workflow.flows.events.collect.harufilm import harufilm_events
+from neki_workflow.flows.collaborations.collect.harufilm import harufilm_collaborations
 
 
 def build() -> RunnerDeployment:
-    return harufilm_events.to_deployment(name="harufilm-events")
+    return harufilm_collaborations.to_deployment(name="harufilm-collaborations")

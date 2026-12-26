@@ -12,7 +12,8 @@
 
 | 작업 대상 | 먼저 읽을 문서 |
 |---|---|
-| 브랜드 소식 수집(events) | `docs/spec/events-collect.md`, `docs/lld/events-web-collect.md`(CSV 완료 인덱스) |
+| 브랜드 소식 수집(collaborations) | `docs/spec/collaborations-collect.md`, `docs/lld/collaborations-web-collect.md`(CSV 완료 인덱스) |
+| 브랜드 소식 DB 반영(collaborations-enrich) | `docs/spec/collaborations-enrich.md` |
 | 지점 수집(collect) | `docs/spec/collect-pipeline.md`, `docs/lld/pipeline-notes.md`의 수집 절 |
 | 지점 보강(enrich) | `docs/spec/enrich-pipeline.md`, `docs/lld/pipeline-notes.md`의 보강 절 |
 | 검색 색인(search-index) | `docs/spec/search-index.md`, `docs/lld/pipeline-notes.md`의 검색 색인 절 |
