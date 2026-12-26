@@ -478,7 +478,7 @@ OCR·기간 판정은 보류했고 운영 DB 반영은 아래 enrich의 책임�
 - 미완료: CSV에 `incomplete`로 남기고 다음 실행에서 `listing.json`으로 다시 수집. 7일 넘게 미완료면 `failed`
 - `max_posts`: 로컬 확인용 새 게시물 수 제한, 기본 제한 없음
 - `persist=False`: 인덱스를 읽지 않고 S3 쓰기 없이 원문·이미지 다운로드와 검증 수행. 게시판 끝까지 읽지 않도록 `max_posts`와 함께 씀
-- 수동 deployment: `photosignature-collaborations`, `harufilm-collaborations`, `lifefourcuts-collaborations`, `photoism-collaborations`, `photogray-collaborations`, `dontlxxkup-collaborations`. cron 없음
+- deployment: `photosignature-collaborations`, `harufilm-collaborations`, `lifefourcuts-collaborations`, `photoism-collaborations`, `photogray-collaborations`, `dontlxxkup-collaborations`. 매일 04:00 KST
 
 ```bash
 make photosignature-collaborations
@@ -488,7 +488,7 @@ make harufilm-collaborations    # Instagram 출처
 DB 반영은 `collaborations-enrich`가 맡습니다(정책 `docs/spec/collaborations-enrich.md`). 완료 원문(`post.json`)의
 이미지를 WebP로 바꿔 서비스 미디어 버킷 `MEDIA_S3_BUCKET`의 `collaboration/` 아래에 올리고
 `tb_collaboration`, `tb_collaboration_image`에 씁니다. Instagram 고정 게시물과 이미지 0장 게시물은 뺍니다.
-서버 V57(`kind` NULL 허용)이 필요하고 수동 deployment이며 cron이 없습니다.
+서버 V58(제목·기간 컬럼)이 필요하고 매일 04:30 KST에 돕니다.
 
 ```bash
 make collaborations-enrich-dry-run   # 미디어 버킷·DB 쓰기 없이 예상 건수
@@ -532,4 +532,4 @@ flow는 `discovered`, `skipped`, `collected`, `recovered`, `incomplete`, `failed
 
 이미지 검증은 Pillow로 수행합니다. HTTP 오류 페이지나 손상된 파일은 이미지로
 저장하지 않습니다. 개별 파일 실패는 URL·원문 순서와 함께 남기고, 차단 응답은
-해당 출처 수집을 중단합니다. 보존 기간·정기 실행 주기는 아직 적용하지 않습니다.
+해당 출처 수집을 중단합니다. 보존 기간은 아직 적용하지 않습니다.

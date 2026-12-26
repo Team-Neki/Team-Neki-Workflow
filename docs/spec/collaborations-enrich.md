@@ -139,13 +139,13 @@
 
 ## 실행
 
-- flow `collaborations-enrich`, deployment `collaborations-enrich`(staging `-stg`). cron 없이 수동 실행. collect 일정이 정해지면 그 뒤로 둠. 동시 실행 1
+- flow `collaborations-enrich`, deployment `collaborations-enrich`(staging `-stg`). 매일 04:30 KST(collect 04:00의 30분 뒤). 그때까지 끝나지 않은 수집분은 다음 날 반영됨. 동시 실행 1
 - `persist=False`는 원문을 읽고 이미지 변환·값 변환까지 하지만 미디어 버킷과 DB에 쓰지 않음. DB는 읽음(브랜드 매핑, 스키마). `MEDIA_S3_BUCKET`이 없어도 됨. V58 전이면 경고만 남김
 - 반환값은 출처별 `complete`, `not_complete`, `reflected`, `pinned`, `no_images`, `older`, `failed`와 실패 사유(`failures`). `persist=False`의 `reflected`는 반영 예정 건수
 - 필요한 환경변수: `S3_BUCKET`(원문 읽기), `MEDIA_S3_BUCKET`(서비스 미디어 버킷 쓰기), `DATABASE_URL`. AWS 자격 증명은 boto3 기본 체인으로 원문 버킷 읽기와 미디어 버킷 `collaboration/`의 `ListBucket`·`PutObject` 권한이 있어야 함. prod·staging 키(IAM 사용자 `yapp`)는 `AmazonS3FullAccess`라 따로 줄 권한이 없음
 
 구현 : `src/neki_workflow/flows/collaborations/enrich/flow.py:210` `def collaborations_enrich(`,
-`src/neki_workflow/deployments/collaborations/enrich.py:8` `def build(`,
+`src/neki_workflow/deployments/collaborations/enrich.py:9` `def build(`,
 `src/neki_workflow/flows/collaborations/enrich/flow.py:26` `WEBP_QUALITY = 80`
 
 ## 변경 검증
