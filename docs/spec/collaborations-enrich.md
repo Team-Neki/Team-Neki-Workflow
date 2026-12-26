@@ -28,8 +28,8 @@
 - `post.json`의 `image_list_complete`가 true가 아니거나 `s3_key`·`sha256`이 빠진 이미지가 있으면 그 게시물은 실패
 - 이미지가 0장인 게시물은 반영하지 않음(`no_images`). HLD 2.1 "0장이면 반영하지 않음"
 
-구현 : `src/neki_workflow/flows/collaborations/enrich/flow.py:175` `complete = sorted(`,
-`src/neki_workflow/flows/collaborations/enrich/flow.py:141` `if not post.images:`
+구현 : `src/neki_workflow/flows/collaborations/enrich/flow.py:179` `complete = sorted(`,
+`src/neki_workflow/flows/collaborations/enrich/flow.py:145` `if not post.images:`
 
 ## Instagram 고정 게시물 제외
 
@@ -38,7 +38,7 @@
 - BACKEND-326 전에 수집된 고정 게시물이 원문 저장소에 남아 있어서 필요함. 2026-12-23 staging 기준 13건: 포토그레이 DRgx-xAEgMm, DfjbUaHklQX, DgXCIWGEsaw / 포토이즘 DdiQlJAo2oF, DgZEo3AkykU, DgopUJAjR8e / 인생네컷 Db7zAdthMPW / 하루필름 DeJPDZvlF25, DeJPH6DFB_Y, DeJPMi3FG4r, DegCeYbGVqX, DegCi0SGUJa, DegCm1ZmZ2e
 - 판정 규칙의 한계(3일 여유)는 collect 문서의 Instagram 절과 같음. 이미 반영된 행을 고정으로 바꿔 지우지는 않음
 
-구현 : `src/neki_workflow/flows/collaborations/enrich/flow.py:70` `def is_pinned(`,
+구현 : `src/neki_workflow/flows/collaborations/enrich/flow.py:74` `def is_pinned(`,
 `src/neki_workflow/flows/collaborations/common/instagram.py:113` `def profile_nodes(`
 
 ## 제목·운영 기간 추출
@@ -67,7 +67,7 @@
 | `external_id` | 원문 `external_id`(wr_id, shortcode) |
 | `source_url` | 원문 `source_url` |
 | `title` | 위 제목 규칙 |
-| `excerpt` | 원문 `body`의 앞뒤 공백을 뗀 값. 비면 NULL |
+| `excerpt` | 원문 `body`에서 첫머리의 빈 줄(공백·점자 빈칸(U+2800)만 있는 줄)을 지우고 앞뒤 공백을 뗀 값. 비면 NULL |
 | `kind` | NULL |
 | `published_on` | Instagram은 `published_at_raw`(Unix 초)의 KST 날짜. 웹 게시판은 `YYYY-MM-DD`면 그 날짜, 아니면 NULL. 없으면 NULL |
 | `start_on`·`end_on` | 위 운영 기간 규칙. 못 찾으면 NULL |
@@ -84,8 +84,8 @@
 `src/neki_workflow/flows/collaborations/enrich/flow.py:48` `def to_kst(`,
 `src/neki_workflow/flows/collaborations/enrich/flow.py:53` `def published_on(`,
 `src/neki_workflow/flows/collaborations/enrich/flow.py:66` `def excerpt(`,
-`src/neki_workflow/flows/collaborations/enrich/flow.py:183` `probe = `,
-`src/neki_workflow/flows/collaborations/enrich/flow.py:136` `for saved in (listing, post):`
+`src/neki_workflow/flows/collaborations/enrich/flow.py:187` `probe = `,
+`src/neki_workflow/flows/collaborations/enrich/flow.py:140` `for saved in (listing, post):`
 
 ## 이미지 변환과 서비스 미디어 버킷
 
@@ -100,10 +100,10 @@
 - 서버는 `TB_MEDIA`·포즈처럼 `storage_key`를 `<server.url>/file/image/<key>`로 내려주고 `FileController`가 같은 버킷에서 키 그대로 읽어 확장자로 Content-Type(`image/webp`)을 정함. prefix 제한이 없어 `collaboration/`도 그대로 서빙됨. mock API(BACKEND-320)가 쓰는 `collaboration/mock/`과 같은 prefix이고 해시 이름이라 겹치지 않음
 - 변환본은 실행 사이에 지우지 않음. 원본 바이너리는 원문 저장소에만 둠
 
-구현 : `src/neki_workflow/flows/collaborations/enrich/flow.py:84` `def to_webp(`,
-`src/neki_workflow/flows/collaborations/enrich/flow.py:103` `def converted_images(`,
+구현 : `src/neki_workflow/flows/collaborations/enrich/flow.py:88` `def to_webp(`,
+`src/neki_workflow/flows/collaborations/enrich/flow.py:107` `def converted_images(`,
 `src/neki_workflow/flows/collaborations/enrich/table.py:58` `def image_sizes(`,
-`src/neki_workflow/flows/collaborations/enrich/flow.py:78` `def media_key(`,
+`src/neki_workflow/flows/collaborations/enrich/flow.py:82` `def media_key(`,
 `src/neki_workflow/flows/collaborations/enrich/flow.py:29` `MEDIA_BUCKET_ENV`,
 `src/neki_workflow/flows/collaborations/common/storage.py:25` `def put_object(`
 
@@ -119,7 +119,7 @@
 `src/neki_workflow/flows/collaborations/enrich/table.py:28` `WHERE current.source_observed_at <= EXCLUDED.source_observed_at`,
 `src/neki_workflow/flows/collaborations/enrich/table.py:68` `def reflect(`,
 `src/neki_workflow/flows/collaborations/enrich/table.py:38` `def read_state(`,
-`src/neki_workflow/flows/collaborations/enrich/flow.py:219` `brands, ready = table.read_state()`
+`src/neki_workflow/flows/collaborations/enrich/flow.py:223` `brands, ready = table.read_state()`
 
 ## 실패 처리
 
@@ -134,8 +134,8 @@
 - 게시물·출처 실패가 하나라도 있으면 나머지를 끝까지 처리한 뒤 실행을 실패로 끝냄. 결과는 flow 로그에 남고 기존 Prefect 실패 Discord 알림으로 드러남
 - 입력이 없다는 이유로 행을 지우거나 숨기지 않음
 
-구현 : `src/neki_workflow/flows/collaborations/enrich/flow.py:168` `def enrich_source(`,
-`src/neki_workflow/flows/collaborations/enrich/flow.py:127` `def reflect_post(`
+구현 : `src/neki_workflow/flows/collaborations/enrich/flow.py:172` `def enrich_source(`,
+`src/neki_workflow/flows/collaborations/enrich/flow.py:131` `def reflect_post(`
 
 ## 실행
 
@@ -144,7 +144,7 @@
 - 반환값은 출처별 `complete`, `not_complete`, `reflected`, `pinned`, `no_images`, `older`, `failed`와 실패 사유(`failures`). `persist=False`의 `reflected`는 반영 예정 건수
 - 필요한 환경변수: `S3_BUCKET`(원문 읽기), `MEDIA_S3_BUCKET`(서비스 미디어 버킷 쓰기), `DATABASE_URL`. AWS 자격 증명은 boto3 기본 체인으로 원문 버킷 읽기와 미디어 버킷 `collaboration/`의 `ListBucket`·`PutObject` 권한이 있어야 함. prod·staging 키(IAM 사용자 `yapp`)는 `AmazonS3FullAccess`라 따로 줄 권한이 없음
 
-구현 : `src/neki_workflow/flows/collaborations/enrich/flow.py:210` `def collaborations_enrich(`,
+구현 : `src/neki_workflow/flows/collaborations/enrich/flow.py:214` `def collaborations_enrich(`,
 `src/neki_workflow/deployments/collaborations/enrich.py:9` `def build(`,
 `src/neki_workflow/flows/collaborations/enrich/flow.py:26` `WEBP_QUALITY = 80`
 

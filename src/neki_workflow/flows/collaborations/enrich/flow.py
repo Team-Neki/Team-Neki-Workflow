@@ -64,7 +64,11 @@ def published_on(post: CollectedPost) -> date | None:
 
 
 def excerpt(post: CollectedPost) -> str | None:
-    return (post.body or "").strip() or None
+    """첫머리의 빈 줄을 지우고 앞뒤 공백을 뗀다. Instagram이 줄을 띄우려고 쓰는 점자 빈칸(U+2800)은 strip()이 공백으로 보지 않는다."""
+    lines = (post.body or "").splitlines(keepends=True)
+    while lines and not lines[0].replace("\u2800", "").strip():
+        lines.pop(0)
+    return "".join(lines).strip() or None
 
 
 def is_pinned(listing: CollectedPost) -> bool:
